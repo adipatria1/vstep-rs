@@ -1,0 +1,367 @@
+  <div class="pixel-sky-backdrop" aria-hidden="true">
+    <svg class="pixel-sky-svg" viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges">
+      <!-- Crisp 8-bit stars (visible in Pixel Night / Dark Mode) -->
+      <g class="pixel-stars">
+        <rect x="24" y="14" width="2" height="2" fill="#fffcf0"/>
+        <rect x="68" y="22" width="2" height="2" fill="#ffd15c"/>
+        <rect x="112" y="10" width="2" height="2" fill="#fffcf0"/>
+        <rect x="188" y="18" width="2" height="2" fill="#fffcf0"/>
+        <rect x="242" y="12" width="2" height="2" fill="#ffd15c"/>
+        <rect x="292" y="26" width="2" height="2" fill="#fffcf0"/>
+        <rect x="44" y="36" width="2" height="2" fill="#fffcf0"/>
+        <rect x="276" y="42" width="2" height="2" fill="#ffd15c"/>
+      </g>
+      <!-- Stepped pixel cloud left upper -->
+      <rect class="pixel-cloud-hi" x="24" y="46" width="22" height="4"/>
+      <rect class="pixel-cloud-mid" x="20" y="50" width="32" height="4"/>
+      <rect class="pixel-cloud-shd" x="24" y="54" width="24" height="3"/>
+      <!-- Stepped pixel cloud right upper -->
+      <rect class="pixel-cloud-hi" x="252" y="28" width="26" height="4"/>
+      <rect class="pixel-cloud-mid" x="246" y="32" width="38" height="4"/>
+      <rect class="pixel-cloud-shd" x="252" y="36" width="28" height="3"/>
+      <!-- Stepped pixel cloud lower horizon right -->
+      <rect class="pixel-cloud-hi" x="268" y="124" width="20" height="3"/>
+      <rect class="pixel-cloud-mid" x="262" y="127" width="32" height="4"/>
+      <rect class="pixel-cloud-shd" x="266" y="131" width="24" height="2"/>
+      <!-- Stepped pixel cloud lower horizon left -->
+      <rect class="pixel-cloud-hi" x="10" y="132" width="18" height="3"/>
+      <rect class="pixel-cloud-mid" x="6" y="135" width="26" height="4"/>
+      <rect class="pixel-cloud-shd" x="10" y="139" width="20" height="2"/>
+    </svg>
+  </div>
+
+  <div class="app-container">
+    <!-- TOP NAVIGATION BAR -->
+    <header class="topbar">
+      <div class="topbar-row-main">
+        <div class="brand-group">
+          <h1 class="brand-title">
+            <svg class="pixel-brand-svg" width="22" height="22" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+              <rect width="16" height="16" fill="#250a4d"/>
+              <rect x="6" y="1" width="4" height="2" fill="#ffd15c"/>
+              <rect x="7" y="3" width="2" height="2" fill="#fb8f4c"/>
+              <rect x="3" y="5" width="10" height="8" fill="#fffcf0"/>
+              <rect x="2" y="7" width="1" height="4" fill="#cc318b"/>
+              <rect x="13" y="7" width="1" height="4" fill="#cc318b"/>
+              <rect x="5" y="7" width="2" height="2" fill="#3d1878"/>
+              <rect x="9" y="7" width="2" height="2" fill="#3d1878"/>
+              <rect x="5" y="10" width="6" height="1" fill="#0a733e"/>
+            </svg>
+            TradeBot <span class="app-version-badge" id="appVersionBadge">v1.0.9</span>
+          </h1>
+        </div>
+
+        <div class="engine-indicator">
+          <span class="status-dot" id="statusDot"></span>
+          <span class="status-label" id="statusLabel">STANDBY</span>
+          <span class="status-divider">|</span>
+          <span class="engine-mode" id="engineMode">INIT</span>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="btnStart" class="btn btn-primary" onclick="handleStartBot()">
+          <span>Mulai Bot</span>
+        </button>
+        <button id="btnStop" class="btn btn-danger" onclick="openStopModal()" style="display: none;">
+          <span>Hentikan</span>
+        </button>
+        <button id="btnCloseAll" class="btn btn-outline-danger" onclick="openCloseAllModal()" title="Tutup semua leg posisi aktif di market">
+          <span>Tutup Posisi</span>
+        </button>
+        <button type="button" id="btnSettings" class="btn btn-outline" onclick="openSettings()">
+          <span>Pengaturan</span>
+        </button>
+        <button type="button" id="btnThemeToggle" class="btn btn-outline" onclick="toggleTheme()" aria-pressed="false" title="Ubah antara Mode Cerah dan Mode Gelap">
+          <svg id="themeIconSun" class="pixel-theme-svg" width="14" height="14" viewBox="0 0 14 14" shape-rendering="crispEdges" aria-hidden="true">
+            <rect x="6" y="1" width="2" height="2" fill="currentColor"/>
+            <rect x="6" y="11" width="2" height="2" fill="currentColor"/>
+            <rect x="1" y="6" width="2" height="2" fill="currentColor"/>
+            <rect x="11" y="6" width="2" height="2" fill="currentColor"/>
+            <rect x="4" y="4" width="6" height="6" fill="currentColor"/>
+          </svg>
+          <svg id="themeIconMoon" class="pixel-theme-svg" width="14" height="14" viewBox="0 0 14 14" shape-rendering="crispEdges" aria-hidden="true" style="display: none;">
+            <rect x="5" y="2" width="4" height="2" fill="currentColor"/>
+            <rect x="3" y="4" width="3" height="6" fill="currentColor"/>
+            <rect x="5" y="10" width="5" height="2" fill="currentColor"/>
+            <rect x="7" y="8" width="3" height="2" fill="currentColor"/>
+          </svg>
+          <span id="themeToggleLabel">Tema: Cerah</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- ACCOUNT METRICS STRIP -->
+    <section class="metrics-grid">
+      <div class="metric-card">
+        <span class="metric-label">Saldo Wallet</span>
+        <div class="metric-value-wrap">
+          <span class="metric-value" id="accWallet">-</span>
+          <span class="metric-unit">USDT</span>
+        </div>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">Available Balance</span>
+        <div class="metric-value-wrap">
+          <span class="metric-value" id="accAvail">-</span>
+          <span class="metric-unit">USDT</span>
+        </div>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">Unrealized PnL (uPnL)</span>
+        <div class="metric-value-wrap">
+          <span class="metric-value" id="accUpnl">$0.00</span>
+        </div>
+        <span class="field-help" id="accUpnlEstHint" style="display: none; margin-top: 2px; font-size: 11px;"></span>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">PnL Sesi Realized</span>
+        <div class="metric-value-wrap">
+          <span class="metric-value" id="accSessionPnl">$0.00</span>
+        </div>
+        <span class="field-help" id="accMaxLossHint" style="display: none; margin-top: 2px; font-size: 11px;"></span>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">Win / Loss</span>
+        <div class="metric-value-wrap">
+          <span class="metric-value" id="accWinLoss">0W / 0L</span>
+        </div>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">Leg Posisi Aktif</span>
+        <div class="metric-value-wrap">
+          <span class="metric-value" id="accActiveLegs">0</span>
+        </div>
+      </div>
+    </section>
+
+    <div id="sessionGuardBanner" class="session-guard-banner" role="status" style="display: none;">
+      <strong style="color: var(--color-red);">AUTO-STOP MAX LOSS:</strong>
+      <span id="sessionGuardBannerText"></span>
+      <span style="display: block; color: var(--text-secondary); font-size: 12px; margin-top: 2px;">Semua posisi telah ditutup. Klik Mulai Bot apabila siap menjalankan sesi baru.</span>
+    </div>
+
+    <!-- MAIN MARKET MONITOR (DESKTOP TABLE & MOBILE CARDS) -->
+    <main class="main-content">
+      <section class="panel-section" id="tradeMarketPanel">
+        <div class="panel-header">
+          <div class="panel-title-group">
+            <h2 class="panel-title">Pemantauan Pasar & Posisi</h2>
+            <div class="panel-meta-wrap" id="configMeta">
+              <span class="env-badge env-dot-demo" title="Akun Demo Binance Futures (Testnet)"><span class="blinking-dot"></span></span>
+            </div>
+          </div>
+          <div class="panel-controls">
+            <span class="ping-time" id="serverOffset">Offset: 0ms</span>
+          </div>
+        </div>
+
+        <!-- DESKTOP TABLE VIEW (Visible on >= 768px) -->
+        <div class="table-container desktop-only">
+          <table class="data-table" id="marketTable">
+            <thead>
+              <tr>
+                <th style="width: 13%;">Coin</th>
+                <th style="width: 12%; text-align: right;">Harga Terkini</th>
+                <th style="width: 10%; text-align: center;">Sisa Candle</th>
+                <th style="width: 16%;">SR Confirmed</th>
+                <th style="width: 16%;">SR Next (Live)</th>
+                <th style="width: 14%;">Posisi Aktif</th>
+                <th style="width: 14%;">Exit / Trailing</th>
+                <th style="width: 15%;">Funding (Settle)</th>
+                <th style="width: 12%; text-align: right;">uPnL</th>
+              </tr>
+            </thead>
+            <tbody id="marketTableBody">
+              <tr class="empty-row">
+                <td colspan="9">Menunggu bot dijalankan untuk memuat instrumen...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- MOBILE CARD VIEW (Reflow for < 768px) -->
+        <div class="market-cards-list mobile-only" id="marketCardsList">
+          <div class="card-empty-state">Menunggu bot dijalankan untuk memuat instrumen...</div>
+        </div>
+
+        <!-- MARKET MONITOR PAGINATION (Max 3 Coins per Page) -->
+        <div class="pagination-bar" id="marketPagination" style="display: none;">
+          <div class="pagination-info" id="marketPaginationInfo">
+            Menampilkan 1-3 dari 3 Koin
+          </div>
+          <div class="pagination-controls">
+            <button type="button" class="btn-page" id="btnPrevMarketPage" onclick="changeMarketPage(-1)" title="Halaman Sebelumnya">
+              &larr; Prev
+            </button>
+            <div class="page-numbers" id="marketPageNumbers"></div>
+            <button type="button" class="btn-page" id="btnNextMarketPage" onclick="changeMarketPage(1)" title="Halaman Berikutnya">
+              Next &rarr;
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ARBITRAGE & CROSS-PAIR STAT-ARB MONITOR -->
+      <section class="panel-section" id="arbMonitorSection" style="display: none;">
+        <div class="panel-header" style="flex-wrap: wrap; gap: 8px;">
+          <div class="panel-title-group">
+            <h2 class="panel-title">Arbitrage &amp; Stat-Arb Monitor</h2>
+            <span class="panel-badge" id="arbEquityBadge">Equity +0.00 bps | 0 trade | Win 0.0%</span>
+          </div>
+        </div>
+
+        <div class="table-container desktop-only">
+          <table class="data-table" id="arbTable">
+            <thead>
+              <tr>
+                <th style="width: 15%;">Pair Aktif</th>
+                <th style="width: 17%; text-align: right;">Leg A / Leg B</th>
+                <th style="width: 14%; text-align: right;">Spread / OLS</th>
+                <th style="width: 13%; text-align: right;">Z-Score / Dev</th>
+                <th style="width: 20%;">Posisi Pair Aktif</th>
+                <th style="width: 7%; text-align: center;">Hold</th>
+                <th style="width: 17%; text-align: right;">Est Net / API PnL</th>
+              </tr>
+            </thead>
+            <tbody id="arbTableBody">
+              <tr class="empty-row">
+                <td colspan="7">Belum ada pair arbitrage aktif. Buka Pengaturan -&gt; Mode Arbitrage lalu tekan Mulai.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="market-cards-list mobile-only" id="arbCardsList">
+          <div class="card-empty-state">Belum ada pair arbitrage aktif. Buka Pengaturan -&gt; Mode Arbitrage lalu tekan Mulai.</div>
+        </div>
+
+        <!-- ARBITRAGE MONITOR PAGINATION (Max 3 Pair per Page) -->
+        <div class="pagination-bar" id="arbPagination" style="display: none;">
+          <div class="pagination-info" id="arbPaginationInfo">
+            Menampilkan 1-3 dari 3 Pair
+          </div>
+          <div class="pagination-controls">
+            <button type="button" class="btn-page" id="btnPrevArbPage" onclick="changeArbPage(-1)" title="Halaman Sebelumnya">
+              &larr; Prev
+            </button>
+            <div class="page-numbers" id="arbPageNumbers"></div>
+            <button type="button" class="btn-page" id="btnNextArbPage" onclick="changeArbPage(1)" title="Halaman Berikutnya">
+              Next &rarr;
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- BOTTOM SPLIT: TRADES LOG & CONSOLE -->
+      <div class="split-grid">
+        <!-- RECENT TRADES & COIN LEADERBOARD -->
+        <section class="panel-section" id="tradeHistoryPanel">
+          <div class="panel-header" style="flex-wrap: wrap; gap: 10px;">
+            <div class="panel-title-group" style="display: flex; align-items: center; gap: 8px;">
+              <h2 class="panel-title" id="tradeSectionTitle">Riwayat &amp; Rapor Trade</h2>
+              <span class="panel-badge" id="tradeCountBadge">0 trade</span>
+            </div>
+            
+            <!-- VIEW TOGGLE TABS (Riwayat Transaksi vs PnL Per-Koin) -->
+            <div class="trade-view-tabs" role="tablist">
+              <button type="button" class="trade-tab-btn active" id="btnTabTradesList" onclick="switchTradeView('list')" role="tab">Transaksi</button>
+              <button type="button" class="trade-tab-btn" id="btnTabCoinLeaderboard" onclick="switchTradeView('leaderboard')" role="tab">PnL Per-Koin</button>
+            </div>
+          </div>
+
+          <!-- VIEW 1: TRADES LIST TABLE -->
+          <div id="viewTradesList" class="table-container trades-table-wrap">
+            <table class="data-table trades-table">
+              <thead>
+                <tr>
+                  <th>Waktu</th>
+                  <th>Coin</th>
+                  <th>Sisi</th>
+                  <th style="text-align: right;">Entry</th>
+                  <th style="text-align: right;">Exit</th>
+                  <th>Alasan Exit</th>
+                  <th style="text-align: right;">Harga %</th>
+                  <th style="text-align: right;" title="Binance Realized PnL & Net PnL">Realized PnL (USDT)</th>
+                </tr>
+              </thead>
+              <tbody id="tradesTableBody">
+                <tr class="empty-row">
+                  <td colspan="8">Belum ada trade yang ditutup pada sesi ini.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- VIEW 2: LEADERBOARD PNL PER-KOIN -->
+          <div id="viewCoinLeaderboard" class="coin-leaderboard-wrap" style="display: none;">
+            <div id="coinLeaderboardSummaryBar" class="leaderboard-summary-bar">
+              <!-- Summary across all traded coins (Total Trades, Win Rate, Gross Realized, Total Fee, Net PnL) -->
+            </div>
+            <div class="coin-leaderboard-cards" id="coinLeaderboardCards">
+              <!-- Rendered dynamically by JS -->
+            </div>
+          </div>
+        </section>
+
+        <!-- ARBITRAGE ROUND-TRIP HISTORY -->
+        <section class="panel-section" id="arbHistoryPanel" style="display: none;">
+          <div class="panel-header" style="flex-wrap: wrap; gap: 10px;">
+            <div class="panel-title-group" style="display: flex; align-items: center; gap: 8px;">
+              <h2 class="panel-title">Riwayat Arbitrage (bps)</h2>
+              <span class="panel-badge" id="arbTradesCountBadge">0 trade</span>
+            </div>
+          </div>
+          <div class="table-container trades-table-wrap">
+            <table class="data-table trades-table">
+              <thead>
+                <tr>
+                  <th>Waktu</th>
+                  <th>Pair</th>
+                  <th>Arah</th>
+                  <th style="text-align: right;">Hold</th>
+                  <th style="text-align: right;">Gross (bps)</th>
+                  <th style="text-align: right;">Fee (bps)</th>
+                  <th style="text-align: right;">Net (bps / $)</th>
+                </tr>
+              </thead>
+              <tbody id="arbTradesBody">
+                <tr class="empty-row">
+                  <td colspan="7">Belum ada eksekusi arbitrage yang ditutup pada sesi ini.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- REALTIME CONSOLE LOG PANEL -->
+        <section class="panel-section">
+          <div class="panel-header">
+            <div class="panel-title-group">
+              <h2 class="panel-title" role="button" tabindex="0" onclick="downloadLogFile()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();downloadLogFile();}" style="cursor: pointer;" title="Unduh log.txt">Console Log</h2>
+              <span class="panel-badge log-status-badge">Live Stream</span>
+            </div>
+
+            <!-- CONSOLE LOG CONTROLS -->
+            <div class="console-actions" id="consoleActions">
+              <label class="auto-scroll-label">
+                <input type="checkbox" id="chkAutoScroll" checked>
+                <span>Auto-scroll</span>
+              </label>
+              <button class="btn btn-xs" onclick="clearConsoleView()">Bersihkan</button>
+            </div>
+          </div>
+
+          <!-- CONSOLE BOX -->
+          <div class="console-box-wrap" id="consoleContainer">
+            <div class="console-box" id="consoleBox">
+              <div class="console-line line-dim">
+                <span class="log-time">--:--:--</span>
+                <span class="log-msg">Sistem siap. Buka Pengaturan untuk mengatur API key dan memulai bot.</span>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>

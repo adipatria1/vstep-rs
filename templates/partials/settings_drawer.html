@@ -1,0 +1,672 @@
+  <!-- SETTINGS DRAWER / MODAL -->
+  <div class="modal-backdrop" id="settingsBackdrop" onclick="closeSettings(event)" role="dialog" aria-modal="true" aria-labelledby="settingsDrawerTitle">
+    <div class="drawer" id="settingsDrawer" onclick="event.stopPropagation()">
+      <div class="drawer-header">
+        <div class="drawer-header-left">
+          <button type="button" id="btnSettingsBack" class="btn-drawer-back" onclick="openSettingsView('hub')" style="display: none;" aria-label="Kembali ke pilihan mode">
+            &larr; Mode
+          </button>
+          <div class="drawer-title-group">
+            <h3 class="drawer-title" id="settingsDrawerTitle">Pengaturan Bot</h3>
+            <span class="drawer-subtitle" id="settingsDrawerSubtitle">Pilih mode operasi atau kelola kredensial Binance Futures</span>
+          </div>
+        </div>
+        <button type="button" class="drawer-close" onclick="closeSettings()" aria-label="Tutup pengaturan">&times;</button>
+      </div>
+
+      <div class="drawer-body">
+        <!-- HUB VIEW: STRIP API + GRID 2x2 (4 KARTU MODE) -->
+        <div id="settingsHubView">
+          <div class="hub-api-strip" id="hubApiStrip">
+            <div class="hub-api-meta">
+              <span class="hub-env-tag" id="hubEnvTag">DEMO TESTNET</span>
+              <span class="hub-key-state" id="hubKeyState">Memeriksa kredensial API...</span>
+            </div>
+            <button type="button" class="btn btn-outline hub-api-btn" id="btnOpenApiView" onclick="openSettingsView('api')">
+              Kelola API
+            </button>
+          </div>
+
+          <div class="mode-hub-head">
+            <div class="mode-hub-heading">Pilih Mode Operasi Bot</div>
+            <p class="field-help">Klik salah satu kartu untuk melihat atau mengubah pengaturannya. Mode aktif hanya berubah setelah disimpan.</p>
+          </div>
+
+          <div class="mode-hub-grid" id="modeHubGrid" role="list" aria-label="Daftar mode operasi bot">
+            <!-- KARTU 1: VOLSTEP GLOBAL -->
+            <button type="button" class="mode-hub-card" id="modeCardVolstepGlobal" data-mode="volstep_global" onclick="inspectSettingsMode('volstep_global')">
+              <span class="mode-card-badge" id="hubBadgeVolstepGlobal" style="display: none;">AKTIF</span>
+              <div class="mode-card-icon" aria-hidden="true">
+                <svg width="40" height="40" viewBox="0 0 16 16" shape-rendering="crispEdges">
+                  <rect width="16" height="16" fill="#250c4a"/>
+                  <rect x="1" y="10" width="4" height="2" fill="#fb7185"/>
+                  <rect x="5" y="7" width="4" height="2" fill="#ffd15c"/>
+                  <rect x="9" y="4" width="6" height="2" fill="#4ade80"/>
+                  <rect x="4" y="8" width="1" height="4" fill="#fb7185"/>
+                  <rect x="8" y="5" width="1" height="4" fill="#ffd15c"/>
+                  <rect x="12" y="2" width="1" height="5" fill="#4ade80"/>
+                  <rect x="1" y="13" width="14" height="1" fill="#7c56c2"/>
+                </svg>
+              </div>
+              <div class="mode-card-title">VolStep Global</div>
+              <div class="mode-card-desc">1 aturan global untuk semua koin atau scanner</div>
+              <div class="mode-card-meta" id="hubMetaVolstepGlobal">Memuat...</div>
+            </button>
+
+            <!-- KARTU 2: KUSTOM PER-KOIN -->
+            <button type="button" class="mode-hub-card" id="modeCardVolstepCustom" data-mode="volstep_custom" onclick="inspectSettingsMode('volstep_custom')">
+              <span class="mode-card-badge" id="hubBadgeVolstepCustom" style="display: none;">AKTIF</span>
+              <div class="mode-card-icon" aria-hidden="true">
+                <svg width="40" height="40" viewBox="0 0 16 16" shape-rendering="crispEdges">
+                  <rect width="16" height="16" fill="#250c4a"/>
+                  <rect x="2" y="3" width="5" height="5" fill="#ffd15c"/>
+                  <rect x="3" y="4" width="3" height="3" fill="#b82b86"/>
+                  <rect x="9" y="3" width="5" height="2" fill="#fffcf0"/>
+                  <rect x="11" y="2" width="2" height="4" fill="#4ade80"/>
+                  <rect x="9" y="8" width="5" height="2" fill="#fffcf0"/>
+                  <rect x="10" y="7" width="2" height="4" fill="#ffd15c"/>
+                  <rect x="2" y="10" width="5" height="4" fill="#c4b5fd"/>
+                  <rect x="3" y="11" width="3" height="2" fill="#3d1878"/>
+                </svg>
+              </div>
+              <div class="mode-card-title">Kustom Per-Koin</div>
+              <div class="mode-card-desc">Aturan TF, margin &amp; exit berbeda per simbol</div>
+              <div class="mode-card-meta" id="hubMetaVolstepCustom">Memuat...</div>
+            </button>
+
+            <!-- KARTU 3: FVG + ER QUANT -->
+            <button type="button" class="mode-hub-card" id="modeCardFvgEr" data-mode="fvg_er" onclick="inspectSettingsMode('fvg_er')">
+              <span class="mode-card-badge" id="hubBadgeFvgEr" style="display: none;">AKTIF</span>
+              <div class="mode-card-icon" aria-hidden="true">
+                <svg width="40" height="40" viewBox="0 0 16 16" shape-rendering="crispEdges">
+                  <rect width="16" height="16" fill="#250c4a"/>
+                  <rect x="2" y="9" width="2" height="5" fill="#4ade80"/>
+                  <rect x="6" y="4" width="2" height="7" fill="#4ade80"/>
+                  <rect x="10" y="2" width="2" height="4" fill="#4ade80"/>
+                  <rect x="4" y="6" width="11" height="3" fill="#ffd15c"/>
+                  <rect x="5" y="7" width="9" height="1" fill="#250c4a"/>
+                  <rect x="13" y="10" width="2" height="4" fill="#fb7185"/>
+                </svg>
+              </div>
+              <div class="mode-card-title">FVG + ER Quant</div>
+              <div class="mode-card-desc">Screener 4-tahap &amp; zona Fair Value Gap</div>
+              <div class="mode-card-meta" id="hubMetaFvgEr">Memuat...</div>
+            </button>
+
+            <!-- KARTU 4: ARBITRAGE & STAT-ARB -->
+            <button type="button" class="mode-hub-card" id="modeCardArbitrage" data-mode="arbitrage" onclick="inspectSettingsMode('arbitrage')">
+              <span class="mode-card-badge" id="hubBadgeArbitrage" style="display: none;">AKTIF</span>
+              <div class="mode-card-icon" aria-hidden="true">
+                <svg width="40" height="40" viewBox="0 0 16 16" shape-rendering="crispEdges">
+                  <rect width="16" height="16" fill="#250c4a"/>
+                  <rect x="2" y="4" width="5" height="2" fill="#4ade80"/>
+                  <rect x="5" y="3" width="2" height="4" fill="#4ade80"/>
+                  <rect x="2" y="10" width="5" height="2" fill="#fb7185"/>
+                  <rect x="2" y="9" width="2" height="4" fill="#fb7185"/>
+                  <rect x="9" y="3" width="5" height="10" fill="#3d1878"/>
+                  <rect x="10" y="5" width="3" height="2" fill="#ffd15c"/>
+                  <rect x="10" y="9" width="3" height="2" fill="#c4b5fd"/>
+                </svg>
+              </div>
+              <div class="mode-card-title">Arbitrage</div>
+              <div class="mode-card-desc">Cross-Pair OLS &amp; Dual-Quote VIP 0</div>
+              <div class="mode-card-meta" id="hubMetaArbitrage">Memuat...</div>
+            </button>
+          </div>
+        </div><!-- /#settingsHubView -->
+
+        <!-- PERINGATAN SAAT BOT BERJALAN DI MODE LAIN -->
+        <div id="settingsModeLockBanner" class="mode-lock-banner" role="status" style="display: none;"></div>
+
+        <!-- VIEW API & KREDENSIAL (TERPISAH DARI FORM STRATEGI) -->
+        <div id="settingsApiView" style="display: none;">
+          <!-- ANDROID SERVER MODE BANNER (Tampil otomatis di Android WebView) -->
+          <div id="androidServerBanner" style="display: none; margin-bottom: 14px; padding: 10px 14px; background: var(--color-cyan-soft); border: 2px solid var(--border-pixel-black); box-shadow: 2px 2px 0 var(--border-pixel-black); justify-content: space-between; align-items: center; gap: 8px;">
+            <div>
+              <div style="font-weight: 700; font-size: 12px; color: var(--color-cyan);">Mode Koneksi Android</div>
+              <div style="font-size: 11px; color: var(--text-muted);" id="lblAndroidConnMode">Server Lokal HP (Chaquopy Engine)</div>
+            </div>
+            <button type="button" class="btn btn-primary" onclick="openServerConfigFromWeb()" style="min-height: 44px; padding: 4px 12px; font-size: 11px;">Ganti Server</button>
+          </div>
+
+          <div class="form-section">
+            <div class="form-section-title">Kredensial API &amp; Lingkungan</div>
+
+            <div class="form-group">
+              <label>Lingkungan Trading</label>
+              <div class="env-toggle-wrap">
+                <label class="env-radio-card">
+                  <input type="radio" name="cfgTradingEnv" value="demo" id="envDemo" checked onchange="switchEnvCredentials('demo')">
+                  <div class="env-card-inner">
+                    <span class="env-title">Demo Trading</span>
+                    <span class="env-desc">Testnet Simulasi Binance Futures</span>
+                  </div>
+                </label>
+                <label class="env-radio-card">
+                  <input type="radio" name="cfgTradingEnv" value="live" id="envLive" onchange="switchEnvCredentials('live')">
+                  <div class="env-card-inner env-live">
+                    <span class="env-title">Live Trading</span>
+                    <span class="env-desc">Akun Riil Binance Futures</span>
+                  </div>
+                </label>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="cfgApiKey" id="lblApiKey">API Key (Demo)</label>
+              <div class="password-input-wrap">
+                <input type="password" id="cfgApiKey" class="form-input" placeholder="Masukkan API Key Binance Futures" autocomplete="off" spellcheck="false">
+                <button type="button" class="btn-toggle-pwd" onclick="toggleFieldVisibility('cfgApiKey', this)">Lihat</button>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="cfgApiSecret" id="lblApiSecret">Secret Key (Demo)</label>
+              <div class="password-input-wrap">
+                <input type="password" id="cfgApiSecret" class="form-input" placeholder="Masukkan Secret Key Binance Futures" autocomplete="off">
+                <button type="button" class="btn-toggle-pwd" onclick="toggleFieldVisibility('cfgApiSecret', this)">Lihat</button>
+              </div>
+            </div>
+          </div>
+        </div><!-- /#settingsApiView -->
+
+        <!-- FORM MODE STRATEGI (KONTEN BERUBAH SESUAI KARTU YANG DIPILIH) -->
+        <div id="settingsFormWrap" style="display: none;">
+        <!-- Hidden inputs agar backward-compatible dengan controller JS existing -->
+        <input type="hidden" id="cfgBotMode" value="classic_volstep">
+        <input type="hidden" id="cfgExecutionProfile" value="global">
+
+        <!-- GLOBAL / MODE SPECIFIC FORM -->
+        <div id="settingsTabGlobal">
+        {% include 'partials/settings_arbitrage.html' %}
+        <div id="tradeModeMainWrap">
+        {% include 'partials/settings_fvg_er.html' %}
+        <div id="legacyVolStepSection">
+        <!-- INSTRUMEN & TIMEFRAME -->
+        <div class="form-section">
+          <div class="form-section-title">Instrumen & Timeframe</div>
+          <div class="form-group">
+            <label for="cfgCoinMode">Mode Pemilihan Koin</label>
+            <select id="cfgCoinMode" class="form-select" onchange="switchCoinMode(this.value)">
+              <option value="manual">Manual (Daftar Simbol Pilihan)</option>
+              <option value="top_gainers">Top 10 Gainers (24 Jam)</option>
+              <option value="top_losers">Top 10 Losers (24 Jam)</option>
+              <option value="top_gainers_losers">Top Gainers & Losers (10 Koin)</option>
+            </select>
+            <span class="field-help" id="coinModeDesc">Input koin manual sesuai daftar simbol yang Anda tentukan.</span>
+          </div>
+          <div id="secManualCoins" class="form-group">
+            <label for="cfgSymbols">Daftar Koin (pisahkan koma)</label>
+            <input type="text" id="cfgSymbols" class="form-input" placeholder="BTCUSDT, ETHUSDT, SOLUSDT">
+            <span class="field-help">Masukkan satu atau beberapa koin futures Binance (contoh: BTCUSDT, ETHUSDT).</span>
+          </div>
+          <div class="form-group">
+            <label for="cfgInterval">Timeframe Candle</label>
+            <select id="cfgInterval" class="form-select">
+              <option value="1m">1m (1 Menit)</option>
+              <option value="3m">3m (3 Menit)</option>
+              <option value="5m">5m (5 Menit)</option>
+              <option value="15m">15m (15 Menit)</option>
+              <option value="30m">30m (30 Menit)</option>
+              <option value="1h">1h (1 Jam)</option>
+              <option value="4h">4h (4 Jam)</option>
+              <option value="1d">1d (1 Hari)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- INDIKATOR VOLSTEP -->
+        <div class="form-section">
+          <div class="form-section-title">Sinyal Entry (Indikator VolStep / Adaptive ER)</div>
+          <div class="form-group" style="margin-bottom: 14px;">
+            <label for="cfgIndType">Pilih Sinyal Entry Global</label>
+            <select id="cfgIndType" class="form-select" onchange="switchGlobalIndType(this.value)">
+              <option value="anchor_stdev">Anchor + StDev (Default)</option>
+              <option value="anchor_atr">Anchor + ATR</option>
+              <option value="stdev">StDev Murni (Tanpa Anchor)</option>
+              <option value="atr">ATR Murni (Tanpa Anchor)</option>
+              <option value="adaptive_er">Adaptive ER (Chop Filter)</option>
+            </select>
+            <!-- Hidden inputs untuk sinkronisasi backward compatibility -->
+            <input type="hidden" id="cfgLineMode" value="Anchor">
+            <input type="hidden" id="cfgVolType" value="Stdev">
+          </div>
+          <div id="secVolStandard">
+            <div class="form-row">
+              <div class="form-group">
+                <label for="cfgVolLen">Lookback Period</label>
+                <input type="number" id="cfgVolLen" class="form-input" min="2" max="1000" step="1">
+              </div>
+              <div class="form-group">
+                <label for="cfgVolMult">Multiplier</label>
+                <input type="number" id="cfgVolMult" class="form-input" min="0.1" max="50" step="0.1">
+              </div>
+            </div>
+          </div>
+          <div id="secVolEr" style="display: none;">
+            <div class="form-row">
+              <div class="form-group">
+                <label for="cfgErTrLen">Range EMA Period (trLen)</label>
+                <input type="number" id="cfgErTrLen" class="form-input" min="5" max="500" step="1" value="100">
+              </div>
+              <div class="form-group">
+                <label for="cfgErBaseMult">Base Multiplier</label>
+                <input type="number" id="cfgErBaseMult" class="form-input" min="0.1" max="20" step="0.1" value="1.0">
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="cfgErLen">Efficiency Ratio Period (erLen)</label>
+                <input type="number" id="cfgErLen" class="form-input" min="3" max="100" step="1" value="20">
+              </div>
+              <div class="form-group">
+                <label for="cfgErChopBuffer">Chop Filter Buffer</label>
+                <input type="number" id="cfgErChopBuffer" class="form-input" min="0.0" max="5.0" step="0.1" value="0.6">
+              </div>
+            </div>
+          </div>
+        </div>
+        </div><!-- /#legacyVolStepSection -->
+
+        <!-- SHARED SCANNER SLOT & RESCAN SETTINGS -->
+        <div id="secScannerSettings" class="form-section" style="display: none;">
+          <div class="form-section-title">Slot Koin &amp; Auto Re-Scan</div>
+          <div class="form-row">
+            <div class="form-group">
+              <label for="cfgMaxActiveCoins">Maksimal Koin Entry (Simultan)</label>
+              <input type="number" id="cfgMaxActiveCoins" class="form-input" min="1" max="20" step="1" value="2">
+              <span class="field-help">Maksimum koin yang boleh buka posisi bersamaan.</span>
+            </div>
+            <div class="form-group">
+              <label for="cfgScannerRescanMin">Auto Re-Scan (Menit)</label>
+              <input type="number" id="cfgScannerRescanMin" class="form-input" min="0" max="1440" step="1" value="10">
+              <span class="field-help">Cek ulang daftar scanner tiap X menit (0 = hanya saat Start).</span>
+            </div>
+          </div>
+        </div>
+        </div><!-- /#tradeModeMainWrap -->
+
+        <!-- EKSEKUSI STRATEGI -->
+        <div class="form-section">
+          <div class="form-section-title">Manajemen Posisi & Risiko</div>
+          <div class="arb-risk-note" id="arbRiskNote" style="display: none;">
+            Mode Arbitrage otomatis memakai One-Way Cross Margin &amp; Multi-Assets agar kontrak USDC dan USDT berbagi saldo dengan ukuran koin 1:1. Margin per pair dibagi rata untuk kedua leg.
+          </div>
+          <div class="form-row">
+            <div class="form-group" id="secTradePosModeWrap">
+              <label for="cfgPosMode">Mode Posisi</label>
+              <select id="cfgPosMode" class="form-select">
+                <option value="Single">Single Mode (One-Way / Flip)</option>
+                <option value="Hedge">Hedge Mode (Dual LONG + SHORT)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="cfgLeverageMode">Mode Leverage</label>
+              <select id="cfgLeverageMode" class="form-select" onchange="switchGlobalLeverageMode(this.value)">
+                <option value="manual">Manual (Tentukan x)</option>
+                <option value="auto_max">Auto Max Leverage (Maksimal Koin)</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group" id="secGlobalLeverage">
+            <label for="cfgLeverage">Leverage Cross (x)</label>
+            <input type="number" id="cfgLeverage" class="form-input" min="1" max="125" step="1">
+            <span class="field-help" id="globalLevHelp">Gunakan angka leverage tetap (otomatis di-clamp jika melebihi batas koin).</span>
+          </div>
+          <div class="form-group">
+            <label for="cfgMarginType">Tipe Margin</label>
+            <select id="cfgMarginType" class="form-select" onchange="switchMarginType(this.value)">
+              <option value="pct">Persentase Saldo (% Balance)</option>
+              <option value="fixed">Nominal Tetap ($ USDT)</option>
+            </select>
+          </div>
+          <div id="secMarginPct" class="form-group">
+            <label for="cfgMarginPct">Margin per Leg (% Saldo)</label>
+            <input type="number" id="cfgMarginPct" class="form-input" min="1" max="100" step="0.5" value="25.0">
+            <span class="field-help">Pada Hedge Mode, margin per leg otomatis dibatasi maksimal 49.5%.</span>
+          </div>
+          <div id="secMarginFixed" class="form-group" style="display: none;">
+            <label for="cfgMarginFixed">Fixed Margin per Leg ($ USDT)</label>
+            <input type="number" id="cfgMarginFixed" class="form-input" min="0.1" max="10000" step="0.5" value="5.0">
+            <span class="field-help">Nominal margin tetap per posisi (misal $1 atau $5). Pastikan Notional = Margin × Leverage ≥ 5 USDT.</span>
+          </div>
+
+          <div id="secMaxSessionLoss" class="form-group">
+            <label for="cfgMaxSessionLossUsd">Batas Rugi Sesi Auto-Stop (-$ USDT, 0 = Off)</label>
+            <input type="number" id="cfgMaxSessionLossUsd" class="form-input" min="0" max="100000" step="1" value="0">
+            <span class="field-help">Berlaku di semua mode (VolStep, FVG+ER, Arbitrage). Saat rugi bersih sesi berjalan (realized + uPnL) menyentuh batas minus ini, bot menutup semua posisi &amp; order lalu berhenti hingga Anda menekan Mulai kembali.</span>
+          </div>
+
+          <div id="tradeModeRiskTailWrap">
+          <div id="secLegacyTrailingWrap">
+          <!-- PILIHAN STRATEGI EXIT TRAILING STOP (DROPDOWN DINAMIS) -->
+          <div class="form-group">
+            <label for="cfgTrailStrategy">Strategi Exit Trailing Stop</label>
+            <select id="cfgTrailStrategy" class="form-select" onchange="switchTrailingStrategy(this.value)">
+              <option value="classic">Classic % Trail (Perubahan Harga)</option>
+              <option value="stepped">Stepped ROI Trail (Multi-Tier)</option>
+              <option value="hybrid">Hybrid 50/50 (Limit TP + Runner)</option>
+              <option value="tp_runner">TP1 + TP2 + Runner (BE Next Bar)</option>
+              <option value="auto_quant">Auto Quant (1500 Kline + Fibo + aggTrade)</option>
+              <option value="auto_quant_v2">Auto Quant v2 (Bias Non-EMA + Vol + Flow)</option>
+              <option value="follow_sr">Follow Step SR (1-Step Trail SL)</option>
+              <option value="sr_flip">Pure S/R Hold &amp; Flip (Profit Cooldown | Loss Switch)</option>
+              <option value="single_roi">Single Net ROI Trail (% Margin)</option>
+            </select>
+            <span class="field-help" id="trailStrategyDesc">Trailing berbasis pergerakan harga % dari harga entry & callback dari puncak harga.</span>
+          </div>
+
+          <!-- DYNAMIC FORM 0: CLASSIC % TRAIL (HARGA) -->
+          <div id="secClassicSettings" class="dynamic-strat-sec">
+            <div class="form-row">
+              <div class="form-group">
+                <label for="cfgTrailAct">Trailing Aktivasi (% Harga)</label>
+                <input type="number" id="cfgTrailAct" class="form-input" min="0.1" max="50" step="0.1" value="0.6">
+                <span class="field-help">Kenaikan harga (% dari entry) untuk mengaktifkan trailing (Opsi 0).</span>
+              </div>
+              <div class="form-group">
+                <label for="cfgTrailCb">Trailing Callback (% Harga)</label>
+                <input type="number" id="cfgTrailCb" class="form-input" min="0.05" max="10" step="0.05" value="0.3">
+                <span class="field-help">Penurunan harga (% dari puncak) untuk eksekusi exit.</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- DYNAMIC FORM: SINGLE NET ROI % TRAILING -->
+          <div id="secRoiSettings" class="dynamic-strat-sec" style="display: none;">
+            <div class="form-row">
+              <div class="form-group">
+                <label for="cfgTrailActRoi">[Net ROI] Aktivasi (% ROI Bersih)</label>
+                <input type="number" id="cfgTrailActRoi" class="form-input" min="0.5" max="500" step="0.5" value="10.0">
+                <span class="field-help">Target % Net ROI modal margin (sudah dipotong fee).</span>
+              </div>
+              <div class="form-group">
+                <label for="cfgTrailCbRoi">[Net ROI] Callback Delta (% ROI)</label>
+                <input type="number" id="cfgTrailCbRoi" class="form-input" min="0.1" max="100" step="0.5" value="5.0">
+                <span class="field-help">Toleransi penurunan % ROI dari puncak ROI.</span>
+              </div>
+            </div>
+            <div class="form-group" style="margin-top: 10px;">
+              <label for="cfgTakerFee">[Net ROI] Taker Fee % per Order</label>
+              <input type="number" id="cfgTakerFee" class="form-input" min="0.0" max="1.0" step="0.01" value="0.05">
+              <span class="field-help">Fee transaksi per order (default Binance: 0.05% / round-trip 0.10%).</span>
+            </div>
+          </div>
+
+          <!-- DYNAMIC FORM 2: STEPPED ROI TRAIL (3-TIER BERTINGKAT) -->
+          <div id="secSteppedSettings" class="dynamic-strat-sec" style="display: none;">
+            <div class="form-row">
+              <div class="form-group">
+                <label for="cfgStep1Act">[Tier 1] Aktivasi Net ROI %</label>
+                <input type="number" id="cfgStep1Act" class="form-input" min="1" max="500" step="0.5" value="12.0">
+                <span class="field-help">Awal tren (default: 12%).</span>
+              </div>
+              <div class="form-group">
+                <label for="cfgStep1Cb">[Tier 1] Callback ROI %</label>
+                <input type="number" id="cfgStep1Cb" class="form-input" min="0.5" max="100" step="0.5" value="7.0">
+                <span class="field-help">Ruang gerak awal longgar (default: 7%).</span>
+              </div>
+            </div>
+            <div class="form-row" style="margin-top: 10px;">
+              <div class="form-group">
+                <label for="cfgStep2Act">[Tier 2] Aktivasi Net ROI %</label>
+                <input type="number" id="cfgStep2Act" class="form-input" min="2" max="500" step="1.0" value="25.0">
+                <span class="field-help">Tren menguat (default: 25%).</span>
+              </div>
+              <div class="form-group">
+                <label for="cfgStep2Cb">[Tier 2] Callback ROI %</label>
+                <input type="number" id="cfgStep2Cb" class="form-input" min="0.5" max="100" step="0.5" value="5.0">
+                <span class="field-help">Kunci profit (default: 5%).</span>
+              </div>
+            </div>
+            <div class="form-row" style="margin-top: 10px;">
+              <div class="form-group">
+                <label for="cfgStep3Act">[Tier 3] Aktivasi Net ROI %</label>
+                <input type="number" id="cfgStep3Act" class="form-input" min="5" max="500" step="1.0" value="50.0">
+                <span class="field-help">Super tren / rally (default: 50%).</span>
+              </div>
+              <div class="form-group">
+                <label for="cfgStep3Cb">[Tier 3] Callback ROI %</label>
+                <input type="number" id="cfgStep3Cb" class="form-input" min="0.5" max="100" step="0.5" value="3.5">
+                <span class="field-help">Ketat amankan cuan (default: 3.5%).</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- DYNAMIC FORM 3: HYBRID 50% LIMIT TP + 50% RUNNER -->
+          <div id="secHybridSettings" class="dynamic-strat-sec" style="display: none;">
+            <div class="form-group">
+              <label for="cfgHybTpRoi">Target TP1 50% Limit (Net ROI %)</label>
+              <input type="number" id="cfgHybTpRoi" class="form-input" min="1" max="500" step="0.5" value="12.0">
+              <span class="field-help">Dipasang langsung sebagai Limit Order di Binance (Maker fee hemat 0.02%).</span>
+            </div>
+            <div class="form-row" style="margin-top: 10px;">
+              <div class="form-group">
+                <label for="cfgHybRunnerBeRoi">Kunci Minimal Runner (BE Net ROI %)</label>
+                <input type="number" id="cfgHybRunnerBeRoi" class="form-input" min="0" max="50" step="0.5" value="2.0">
+                <span class="field-help">Minimal kunci profit runner pasca TP1 (default: 2%).</span>
+              </div>
+              <div class="form-group">
+                <label for="cfgHybRunnerCbRoi">Callback Runner ROI %</label>
+                <input type="number" id="cfgHybRunnerCbRoi" class="form-input" min="0.5" max="100" step="0.5" value="8.0">
+                <span class="field-help">Jarak trailing sisa 50% runner (default: 8%).</span>
+              </div>
+            </div>
+            <div style="margin-top: 8px; font-size: 11px; color: var(--text-muted); line-height: 1.4;">ℹ️ <strong>Proteksi Bursa Otomatis:</strong> Jika modal posisi berada di bawah syarat split 2x minimum Binance, bot otomatis mengawal 100% posisi sebagai Single Runner tanpa memicu error bursa.</div>
+          </div>
+
+          <!-- DYNAMIC FORM 4: TP1 + TP2 + RUNNER (BE NEXT BAR | SL = NEXT S/R) -->
+          <div id="secTpRunnerSettings" class="dynamic-strat-sec" style="display: none;">
+            <div class="form-row">
+              <div class="form-group">
+                <label for="cfgTpRunnerBasis">Basis Target TP &amp; BE</label>
+                <select id="cfgTpRunnerBasis" class="form-select" onchange="switchGlobalTpRunnerBasis(this.value)">
+                  <option value="roi">1. Based Net ROI %</option>
+                  <option value="price">2. Based Perubahan Harga %</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="cfgBeSlippagePct">Kompensasi Slippage BE (%)</label>
+                <input type="number" id="cfgBeSlippagePct" class="form-input" min="0" max="2" step="0.01" value="0.05">
+              </div>
+            </div>
+            <div class="form-row" style="margin-top: 10px;">
+              <div class="form-group">
+                <label for="cfgTp1SizePct">Porsi Limit TP1 (%)</label>
+                <input type="number" id="cfgTp1SizePct" class="form-input" min="5" max="95" step="5" value="50">
+              </div>
+              <div class="form-group">
+                <label for="cfgTp2SizePct">Porsi Limit TP2 (%)</label>
+                <input type="number" id="cfgTp2SizePct" class="form-input" min="0" max="95" step="5" value="25">
+              </div>
+            </div>
+            <div id="secTpRunnerRoiInputs" style="margin-top: 10px;">
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="cfgTp1Roi">[ROI %] TP1 Net ROI %</label>
+                  <input type="number" id="cfgTp1Roi" class="form-input" min="1" max="500" step="0.5" value="12.0">
+                </div>
+                <div class="form-group">
+                  <label for="cfgTp2Roi">[ROI %] TP2 Net ROI %</label>
+                  <input type="number" id="cfgTp2Roi" class="form-input" min="2" max="1000" step="0.5" value="25.0">
+                </div>
+              </div>
+              <div class="form-group" style="margin-top: 10px;">
+                <label for="cfgTpBeRoi">[ROI %] Pengaman BE Net ROI % (Next Bar)</label>
+                <input type="number" id="cfgTpBeRoi" class="form-input" min="0" max="100" step="0.5" value="0.0">
+              </div>
+            </div>
+            <div id="secTpRunnerPxInputs" style="display: none; margin-top: 10px;">
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="cfgTp1PxPct">[Harga %] TP1 Limit %</label>
+                  <input type="number" id="cfgTp1PxPct" class="form-input" min="0.05" max="50" step="0.1" value="1.0">
+                </div>
+                <div class="form-group">
+                  <label for="cfgTp2PxPct">[Harga %] TP2 Limit %</label>
+                  <input type="number" id="cfgTp2PxPct" class="form-input" min="0.1" max="100" step="0.1" value="2.0">
+                </div>
+              </div>
+              <div class="form-group" style="margin-top: 10px;">
+                <label for="cfgTpBePxPct">[Harga %] Pengaman BE % (Next Bar)</label>
+                <input type="number" id="cfgTpBePxPct" class="form-input" min="0" max="20" step="0.05" value="0.0">
+              </div>
+            </div>
+            <label style="display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; cursor: pointer;">
+              <input type="checkbox" id="chkBeCoverFee" checked style="width: 15px; height: 15px; accent-color: var(--color-cyan);">
+              <span>BE Kompensasi Fee + Slippage (0% BE otomatis bergeser agar impas $0 net)</span>
+            </label>
+          </div>
+
+          <!-- DYNAMIC FORM 5: AUTO QUANT (1500 KLINE + AUTO-FIBO + AGGTRADE + OI) -->
+          <div id="secAutoQuantSettings" class="dynamic-strat-sec" style="display: none;">
+            <div class="aq-info-box" id="aqBoxV1">
+              <strong>Auto Quant (0 Input Manual)</strong>
+              <ul class="aq-points">
+                <li>Entry tetap mengikuti sinyal S/R VolStep.</li>
+                <li>Batas SL otomatis dihitung dari Winner MAE P85 (1500 kline) dan anti-ruin.</li>
+                <li>Auto-Fibonacci ter-clamp + @aggTrade + OI menentukan kapan HOLD atau EXIT di level mana pun.</li>
+              </ul>
+            </div>
+            <div class="aq-info-box" id="aqBoxV2" style="display: none;">
+              <strong>Auto Quant v2 (Bias Non-EMA + Volume Koin + Flow + Anti-Kedip)</strong>
+              <ul class="aq-points">
+                <li>Wajib dominasi @aggTrade Buy/Sell + ER Chop Filter di semua kondisi entry (Searah, Netral, Counter-Trend) serta Anti-Chase pucuk.</li>
+                <li>AutoSL tetap menjaga ruang napas WinMAE P85 (tidak dipotong mepet agar tahan goyangan awal), sementara Floor ER dilonggarkan hingga P75 agar runner tidak mentok di ~0.9%.</li>
+                <li>Filter live SL anti-kedip (>= 4 detik + fail-closed) serta penjaga puncak climax saat distribusi besar.</li>
+              </ul>
+            </div>
+          </div>
+
+          <!-- DYNAMIC FORM 6: FOLLOW STEP SR (ER_V2 OPSI 5) -->
+          <div id="secFollowSrSettings" class="dynamic-strat-sec" style="display: none;">
+            <div class="form-row">
+              <div class="form-group">
+                <label for="cfgSrShiftMode">Acuan Geser SL</label>
+                <select id="cfgSrShiftMode" class="form-select">
+                  <option value="prior">1 Step di Belakang (Prior EQ)</option>
+                  <option value="current">Exact Step Baru (Current EQ)</option>
+                </select>
+                <span class="field-help">Prior EQ memberi ruang napas 1 step S/R di belakang harga.</span>
+              </div>
+              <div class="form-group">
+                <label for="cfgSrSlBufferPct">Buffer Jarak SL dari SR (%)</label>
+                <input type="number" id="cfgSrSlBufferPct" class="form-input" step="0.05" min="0" max="5" value="0">
+                <span class="field-help">Tambahan jarak aman % di luar level SR agar tidak tersapu wick tipis (0 = tepat di EQ).</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- DYNAMIC FORM 7: PURE S/R HOLD & FLIP -->
+          <div id="secSrFlipSettings" class="dynamic-strat-sec" style="display: none;">
+            <div class="form-row">
+              <div class="form-group">
+                <label for="cfgSrFlipCooldownMin">Cooldown Setelah Profit (Menit)</label>
+                <input type="number" id="cfgSrFlipCooldownMin" class="form-input" step="0.5" min="0" max="120" value="3">
+                <span class="field-help">Tutup profit -> cooldown (skip switch langsung). Tutup loss -> langsung entry sinyal S/R berikutnya. Isi 0 untuk hanya skip bar flip penutup profit.</span>
+              </div>
+            </div>
+          </div>
+          </div><!-- /#secLegacyTrailingWrap -->
+
+          <!-- MODE EKSEKUSI EXIT TRAILING (MARKET VS SMART LIMIT) -->
+          <div class="form-row" style="margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-subtle);">
+            <div class="form-group">
+              <label for="cfgTrailExecMode">Mode Eksekusi Exit Trailing</label>
+              <select id="cfgTrailExecMode" class="form-select" onchange="switchGlobalTrailExecMode(this.value)">
+                <option value="market">Market (Instan)</option>
+                <option value="smart_limit">Smart Limit (Maker)</option>
+              </select>
+              <span class="field-help" id="trailExecModeDesc">Menutup posisi seketika via Market / Trailing Stop Market saat terpicu.</span>
+            </div>
+            <div class="form-group" id="secTrailLimitTimeout" style="display: none;">
+              <label for="cfgTrailLimitTimeout">Batas Tunggu Limit (Detik)</label>
+              <input type="number" id="cfgTrailLimitTimeout" class="form-input" min="0" max="60" step="0.5" value="1.5">
+              <span class="field-help">1.5 = tunggu Limit 1.5s lalu fallback Market. 0 = Pure Limit (tanpa fallback Market).</span>
+            </div>
+          </div>
+
+          <!-- EMERGENCY SL (COMMON) -->
+          <div class="form-group">
+            <label for="cfgEmergencySl">SL Darurat (% harga dari entry, 0 = nonaktif)</label>
+            <input type="number" id="cfgEmergencySl" class="form-input" min="0" max="50" step="0.1">
+            <span class="field-help">0 = Sesuai default Pine Script (exit hanya via Next S/R & Trailing).</span>
+          </div>
+
+          <!-- FUNDING FEE PROTECTION SECTION -->
+          <div class="settings-divider" style="margin-top: 18px; margin-bottom: 12px; border-top: 2px solid var(--border-subtle);"></div>
+          <div class="form-section-title" style="display: flex; align-items: center; justify-content: space-between;">
+            <span style="font-size: 11px; font-weight: 700; color: inherit; text-transform: uppercase; letter-spacing: 0.05em;">Proteksi Biaya Funding</span>
+            <span class="badge" style="background: var(--badge-live-bg); color: var(--badge-live-fg); font-size: 9px; font-family: var(--font-pixel); padding: 2px 6px; border: 2px solid var(--border-pixel-black);">LIVE BINANCE</span>
+          </div>
+          <div class="form-group" style="margin-top: 8px;">
+            <label class="dialog-checkbox-wrap" style="cursor: pointer; display: flex; align-items: center; gap: 8px;">
+              <input type="checkbox" id="chkFundingProtect" checked>
+              <span style="font-weight: 600; color: var(--text-primary);">Aktifkan Proteksi Biaya Funding</span>
+            </label>
+            <span class="field-help">Evaluasi countdown & funding rate Binance secara real-time. Hindari bayar funding & panen saat terima.</span>
+          </div>
+
+          <div id="secFundingProtectInputs">
+            <div class="form-row">
+              <div class="form-group">
+                <label for="cfgFundingThreshold">Ambang Batas Rate (%)</label>
+                <input type="number" id="cfgFundingThreshold" class="form-input" min="0.001" max="1.0" step="0.005" value="0.01">
+                <span class="field-help">Funding rate minimal untuk memicu AVOID_PAYING (default: 0.01%).</span>
+              </div>
+              <div class="form-group">
+                <label for="cfgFundingAvoidMin">Hindari Entry (Menit)</label>
+                <input type="number" id="cfgFundingAvoidMin" class="form-input" min="1" max="60" step="1" value="5">
+                <span class="field-help">Menolak entry baru jika posisi membayar funding dalam kurun waktu ini (default: 5m).</span>
+              </div>
+            </div>
+            <div class="form-row" style="margin-top: 10px;">
+              <div class="form-group">
+                <label for="cfgFundingCloseSec">Tutup Posisi (Detik)</label>
+                <input type="number" id="cfgFundingCloseSec" class="form-input" min="5" max="120" step="1" value="25">
+                <span class="field-help">Detik sebelum settlement untuk menutup posisi AVOID_PAYING (default: 25s).</span>
+              </div>
+              <div class="form-group">
+                <label for="cfgFundingSettleWaitSec">Jeda Pasca Settle (Detik)</label>
+                <input type="number" id="cfgFundingSettleWaitSec" class="form-input" min="5" max="60" step="1" value="15">
+                <span class="field-help">Tunggu konfirmasi settlement sebelum entry kembali (default: 15s).</span>
+              </div>
+            </div>
+          </div>
+
+          <div id="secLiveSrCutLoss" class="form-group" style="margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-subtle);">
+            <label class="dialog-checkbox-wrap" style="cursor: pointer; display: flex; align-items: center; gap: 8px;">
+              <input type="checkbox" id="chkLiveSrCutLoss" checked>
+              <span style="font-weight: 600; color: var(--text-primary);">Cut Loss Instan S/R Berlawanan Live</span>
+            </label>
+            <span class="field-help">Jika bar berjalan (live) tiba-tiba membentuk S/R yang berlawanan arah dengan posisi aktif (misal SHORT lalu muncul S/R LONG), bot langsung exit / cut loss seketika tanpa menunggu konfirmasi bar close.</span>
+          </div>
+          </div><!-- /#tradeModeRiskTailWrap -->
+        </div>
+        </div><!-- /#settingsTabGlobal -->
+
+        <!-- PER-COIN TAB CONTENT -->
+        <div id="settingsTabCoins" style="display: none;">
+          <div class="form-section">
+            <div class="form-section-title">Daftar Koin &amp; Kustomisasi Strategi</div>
+            <p class="field-help" style="margin-bottom: 12px;">Setiap koin dapat menggunakan timeframe, indikator VolStep, rasio margin, atau strategi trailing yang berbeda dari default global.</p>
+            
+            <div class="add-coin-bar">
+              <input type="text" id="inputNewCoinSymbol" class="form-input" placeholder="Misal: SOLUSDT, BNBUSDT" style="text-transform: uppercase;">
+              <button type="button" class="btn btn-primary" onclick="addNewCoinCard()" style="min-height: 44px; white-space: nowrap;">Tambah Koin</button>
+            </div>
+
+            <div class="coin-cards-list" id="coinCardsContainer">
+              <!-- Rendered dynamically by JS -->
+            </div>
+          </div>
+        </div>
+        </div><!-- /#settingsFormWrap -->
+      </div>
+
+      <div class="drawer-footer">
+        <button type="button" class="btn btn-outline" id="btnSettingsCancel" onclick="cancelOrBackSettings()">Tutup</button>
+        <button type="button" class="btn btn-primary" id="btnSettingsSave" onclick="saveSettingsForm()" style="display: none;">Simpan &amp; Aktifkan</button>
+      </div>
+    </div>
+  </div>

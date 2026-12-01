@@ -1,0 +1,329 @@
+/* ==========================================================================
+   RESPONSIVE DESIGN & MOBILE REFLOW (Pixel Sunset Theme)
+   ========================================================================== */
+
+html, body {
+  overflow-x: hidden;
+  max-width: 100vw;
+  position: relative;
+}
+
+/* 1. TABLET & SMALL LAPTOP (641px - 1024px) */
+@media (max-width: 1024px) {
+  .metrics-grid {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+  }
+  .split-grid {
+    grid-template-columns: 1fr;
+  }
+  .coin-leaderboard-cards {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (min-width: 641px) and (max-width: 768px) {
+  .desktop-only {
+    display: none !important;
+  }
+  .mobile-only {
+    display: flex !important;
+  }
+  .market-cards-list {
+    display: grid !important;
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 12px;
+    padding: 12px;
+  }
+}
+
+@media (max-width: 768px) {
+  .desktop-only {
+    display: none !important;
+  }
+  .mobile-only {
+    display: flex !important;
+  }
+  .panel-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .panel-title-group {
+    justify-content: space-between;
+  }
+  .console-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    flex-wrap: wrap;
+    width: 100%;
+  }
+}
+
+/* 2. PHONE BREAKPOINT (< 640px) */
+@media (max-width: 640px) {
+  .app-container {
+    padding: 10px 10px calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .topbar {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 10px;
+    gap: 10px;
+  }
+
+  .topbar-row-main {
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .brand-group {
+    padding: 5px 8px;
+  }
+
+  .brand-title {
+    font-size: 11px;
+  }
+
+  .engine-indicator {
+    padding: 5px 8px;
+    font-size: 10px;
+    gap: 6px;
+  }
+
+  .topbar-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .topbar-actions #btnStart {
+    grid-column: span 2;
+  }
+
+  .topbar-actions .btn {
+    width: 100%;
+    min-height: 44px;
+    font-size: 10.5px;
+    padding: 8px 10px;
+  }
+
+  /* 2-Column Metrics Grid */
+  .metrics-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .metric-card {
+    padding: 10px 12px;
+    min-width: 0;
+  }
+
+  .metric-label {
+    font-size: 8.5px;
+    letter-spacing: 0.2px;
+  }
+
+  .metric-value {
+    font-size: 18px;
+  }
+
+  .market-cards-list {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 10px;
+    padding: 10px;
+  }
+
+  .market-card {
+    padding: 12px;
+    min-width: 0;
+    word-break: break-word;
+  }
+
+  .market-card-top {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .market-card-price {
+    font-size: 18px;
+  }
+
+  .form-row, .form-grid-2 {
+    grid-template-columns: 1fr !important;
+    gap: 12px;
+  }
+
+  .env-toggle-wrap {
+    grid-template-columns: 1fr;
+  }
+
+  .form-input, .form-select {
+    font-size: 16px !important;
+    min-height: 44px;
+  }
+
+  .drawer {
+    width: 100% !important;
+    max-width: 100% !important;
+    border-left: none;
+    border-top: 3px solid var(--border-pixel-black);
+  }
+
+  .drawer-close, .dialog-close {
+    width: 44px !important;
+    height: 44px !important;
+    font-size: 20px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    touch-action: manipulation;
+  }
+
+  .drawer-footer {
+    padding: 12px 14px calc(14px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .drawer-footer .btn {
+    min-height: 44px;
+    flex: 1;
+  }
+
+  .dialog-box,
+  .modal-box {
+    width: 95% !important;
+    max-width: 95% !important;
+    max-height: calc(100vh - 32px);
+    margin: auto;
+  }
+
+  .dialog-footer,
+  .modal-footer {
+    padding: 12px 14px calc(14px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .dialog-footer .btn,
+  .modal-footer .btn {
+    min-height: 44px;
+    flex: 1;
+  }
+
+  .auto-scroll-label {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  .trades-table-wrap,
+  .coin-leaderboard-wrap,
+  .console-box {
+    height: 260px;
+    max-height: 260px;
+  }
+
+  .btn-page {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 6px 14px;
+    touch-action: manipulation;
+  }
+
+  .btn-page-num {
+    width: 44px;
+    height: 44px;
+    touch-action: manipulation;
+  }
+
+  .trade-tab-btn, .tab-btn {
+    min-height: 44px;
+    touch-action: manipulation;
+  }
+
+  .btn-toggle-pwd {
+    min-height: 44px;
+    min-width: 68px;
+    touch-action: manipulation;
+  }
+
+  .coin-card-header {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .coin-card-actions {
+    width: 100%;
+    display: flex;
+    gap: 6px;
+  }
+  .btn-coin-action {
+    flex: 1;
+    min-height: 44px;
+    text-align: center;
+    touch-action: manipulation;
+  }
+  .add-coin-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .add-coin-bar .btn {
+    min-height: 44px;
+    touch-action: manipulation;
+  }
+
+  .coin-leaderboard-cards {
+    grid-template-columns: 1fr;
+  }
+  .leaderboard-summary-bar {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .toast-container {
+    top: calc(12px + env(safe-area-inset-top, 0px));
+    left: 50%;
+    transform: translateX(-50%);
+    width: calc(100vw - 24px);
+    max-width: calc(100vw - 24px);
+  }
+
+  .toast {
+    min-width: 0;
+    max-width: 100%;
+    width: 100%;
+  }
+
+  .btn-drawer-back {
+    min-height: 44px;
+    padding: 8px 12px;
+  }
+
+  .mode-hub-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .mode-hub-card {
+    min-height: 146px;
+    padding: 14px 8px 12px;
+    gap: 6px;
+  }
+
+  .mode-card-title {
+    font-size: 11px;
+  }
+
+  .mode-card-desc {
+    font-size: 11px;
+  }
+
+  .hub-api-strip {
+    padding: 10px;
+  }
+}

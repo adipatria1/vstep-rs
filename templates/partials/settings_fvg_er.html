@@ -1,0 +1,168 @@
+        <!-- FVG + ADAPTIVE ER QUANT SECTION (MODULAR PANEL) -->
+        <div id="fvgErQuantSection" style="display: none;">
+          <div class="form-section">
+            <div class="form-section-title">1. Preset Strategi Panduan (FVG + ER)</div>
+            <div class="form-group">
+              <label for="cfgFvgPreset">Pilih Preset Backtest</label>
+              <select id="cfgFvgPreset" class="form-select" onchange="applyFvgPreset(this.value)">
+                <option value="scalp_5m">* Scalp 5m - Rekomendasi (ER 100 / 2.5x | Step &gt;= 2.0% | Max 20x)</option>
+                <option value="scalp_3m">Scalp 3m Agresif (ER 100 / 2.5x | Step &gt;= 2.0% | Max 20x)</option>
+                <option value="all_15m_200">All-Rounder 15m (ER 200 / 2.5x | Step &gt;= 1.0% | Max 15x)</option>
+                <option value="all_15m_100">All-Rounder 15m Fast (ER 100 / 2.5x | Step &gt;= 1.0% | Max 15x)</option>
+                <option value="swing_30m">Swing 30m Safe (ER 300 / 2.0x | No Retest | Max 10x)</option>
+                <option value="custom">Custom (Atur Parameter Manual)</option>
+              </select>
+              <span class="field-help" id="fvgPresetDesc">Rekomendasi harian: Scalp 5m dengan Adaptive ER + Filter Step &gt;= 2.0%.</span>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="cfgFvgInterval">Timeframe Candle</label>
+                <select id="cfgFvgInterval" class="form-select" onchange="markFvgCustom()">
+                  <option value="1m">1m (Eksperimental)</option>
+                  <option value="3m">3m (Agresif)</option>
+                  <option value="5m" selected>5m (Scalp Terbaik)</option>
+                  <option value="15m">15m (All-Rounder)</option>
+                  <option value="30m">30m (Swing Safe)</option>
+                  <option value="1h">1h (Swing)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="cfgFvgMinStepPct">Min Step ER (%)</label>
+                <input type="number" id="cfgFvgMinStepPct" class="form-input" min="0.1" max="20" step="0.1" value="2.0" onchange="markFvgCustom()">
+                <span class="field-help">Filter koin sempit (&lt; 2% untuk 5m / &lt; 1% untuk 15m).</span>
+              </div>
+            </div>
+
+            <div class="form-row" style="margin-top: 8px;">
+              <div class="form-group">
+                <label for="cfgFvgErTrLen">ER TR Period (trLen)</label>
+                <input type="number" id="cfgFvgErTrLen" class="form-input" min="20" max="500" step="10" value="100" onchange="markFvgCustom()">
+              </div>
+              <div class="form-group">
+                <label for="cfgFvgErBaseMult">ER Base Mult</label>
+                <input type="number" id="cfgFvgErBaseMult" class="form-input" min="0.5" max="10" step="0.1" value="2.5" onchange="markFvgCustom()">
+              </div>
+            </div>
+
+            <div class="form-row" style="margin-top: 8px;">
+              <div class="form-group">
+                <label for="cfgFvgGapFilter">FVG Gap Filter (Z &gt;)</label>
+                <input type="number" id="cfgFvgGapFilter" class="form-input" min="0" max="5" step="0.1" value="0.5" onchange="markFvgCustom()">
+              </div>
+              <div class="form-group">
+                <label for="cfgFvgRegimeBars">Window Rezim (Bar)</label>
+                <input type="number" id="cfgFvgRegimeBars" class="form-input" min="10" max="200" step="2" value="36" onchange="markFvgCustom()">
+              </div>
+            </div>
+            <input type="hidden" id="cfgFvgErLen" value="20">
+            <input type="hidden" id="cfgFvgErChopBuffer" value="0.6">
+          </div>
+
+          <div class="form-section">
+            <div class="form-section-title">2. Screener Tahap 1-4 (Filter &amp; Ranking Koin)</div>
+            <div class="form-group">
+              <label for="cfgFvgCoinSource">Sumber Koin Scan</label>
+              <select id="cfgFvgCoinSource" class="form-select" onchange="switchFvgCoinSource(this.value)">
+                <option value="top_gainers_losers">Top Gainers &amp; Losers (Rekomendasi)</option>
+                <option value="top_gainers">Top Gainers (24 Jam)</option>
+                <option value="top_losers">Top Losers (24 Jam)</option>
+                <option value="all_liquid">Semua Koin Likuid (Top Vol + Gerak)</option>
+                <option value="manual">Daftar Manual Pilihan</option>
+              </select>
+              <span class="field-help">Tahap 1 menyaring volume &amp; % gerak 24j, lalu Tahap 2-4 meranking Rezim 3-poin (UP/DOWN) &amp; membuang Choppy.</span>
+            </div>
+
+            <div id="secFvgManualSymbols" class="form-group" style="display: none;">
+              <label for="cfgFvgManualSymbols">Daftar Simbol Manual</label>
+              <input type="text" id="cfgFvgManualSymbols" class="form-input" value="BTCUSDT,SOLUSDT,ETHUSDT" placeholder="BTCUSDT,SOLUSDT,ETHUSDT">
+            </div>
+
+            <div id="secFvgFilterInputs">
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="cfgFvgMinVolM">Min Vol 24j ($ Juta)</label>
+                  <input type="number" id="cfgFvgMinVolM" class="form-input" min="1" max="5000" step="5" value="30">
+                </div>
+                <div class="form-group">
+                  <label for="cfgFvgMinChgPct">Min Gerak 24j (%)</label>
+                  <input type="number" id="cfgFvgMinChgPct" class="form-input" min="0" max="100" step="1" value="8">
+                </div>
+              </div>
+              <div class="form-row" style="margin-top: 8px;">
+                <div class="form-group">
+                  <label for="cfgFvgScanPool">Kandidat Scan Pool</label>
+                  <input type="number" id="cfgFvgScanPool" class="form-input" min="3" max="30" step="1" value="15">
+                </div>
+                <div class="form-group">
+                  <label for="cfgFvgExcludeSymbols">Blacklist Simbol</label>
+                  <input type="text" id="cfgFvgExcludeSymbols" class="form-input" placeholder="BTTCUSDT,SHIBUSDT">
+                </div>
+              </div>
+            </div>
+
+            <div style="margin-top: 10px; display: flex; gap: 8px; align-items: center;">
+              <button type="button" id="btnFvgPreview" class="btn btn-outline" onclick="previewFvgScreener()" style="min-height: 36px; font-size: 12px;">
+                Preview Screener FVG+ER
+              </button>
+              <span id="fvgPreviewStatus" style="font-size: 11px; color: var(--text-muted);"></span>
+            </div>
+            <div id="fvgPreviewBox" style="display: none; margin-top: 10px; max-height: 220px; overflow-y: auto; border: 2px solid var(--border-pixel-black); background: var(--bg-surface-elevated); padding: 8px; font-size: 11px;"></div>
+          </div>
+
+          <div class="form-section">
+            <div class="form-section-title">3. Sinyal Entry &amp; Logika Exit Panduan</div>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="cfgFvgSignalTier">Hierarki Sinyal Entry</label>
+                <select id="cfgFvgSignalTier" class="form-select">
+                  <option value="tier_a_combo">Tier A+ &amp; Tier A (Direkomendasikan)</option>
+                  <option value="tier_a_plus">Tier A+ Ketat (Cluster / ER&gt;=75% / High-Z / POC)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="cfgFvgExitMode">Logika Exit (TP &amp; Cut)</label>
+                <select id="cfgFvgExitMode" class="form-select">
+                  <option value="sr_reverse">SR Reverse (Cut &amp; TP Saat S/R Berbalik)</option>
+                  <option value="fvg_cut_zone_or_sr">FVG Cut Zone (Mitigasi) + Opp FVG TP / SR</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-row" style="margin-top: 8px;">
+              <div class="form-group">
+                <label for="cfgFvgMitigateMode">Deteksi Mitigasi FVG</label>
+                <select id="cfgFvgMitigateMode" class="form-select">
+                  <option value="candle_close">Candle Close (Sesuai Pine Default)</option>
+                  <option value="realtime_wick">Realtime Wick (Cut Instan Saat Wick Jebol)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="cfgFvgMaxHoldBars">Max Hold (Bar, 0 = Bebas)</label>
+                <input type="number" id="cfgFvgMaxHoldBars" class="form-input" min="0" max="500" step="4" value="48">
+              </div>
+            </div>
+
+            <div class="form-row" style="margin-top: 10px;">
+              <div class="form-group">
+                <label class="dialog-checkbox-wrap" style="cursor: pointer; display: flex; align-items: center; gap: 8px;">
+                  <input type="checkbox" id="chkFvgAllowRetest" checked onchange="markFvgCustom()">
+                  <span style="font-weight: 600;">Izinkan Entry Retest FVG</span>
+                </label>
+              </div>
+              <div class="form-group">
+                <label for="cfgFvgRetestMaxAge">Max Umur FVG Retest (Bar)</label>
+                <input type="number" id="cfgFvgRetestMaxAge" class="form-input" min="1" max="50" step="1" value="10" onchange="markFvgCustom()">
+              </div>
+            </div>
+
+            <div class="form-group" style="margin-top: 6px;">
+              <label class="dialog-checkbox-wrap" style="cursor: pointer; display: flex; align-items: center; gap: 8px;">
+                <input type="checkbox" id="chkFvgAllowSrInsideOpp">
+                <span style="font-weight: 600;">Izinkan S/R Entry Saat Harga di Dalam FVG Lawan</span>
+              </label>
+              <span class="field-help">Default mati sesuai panduan: jangan BUY di dalam box BEAR FVG atau SELL di dalam box BULL FVG.</span>
+            </div>
+          </div>
+        </div>
+

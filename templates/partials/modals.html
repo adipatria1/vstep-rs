@@ -1,0 +1,391 @@
+  <!-- STOP CONFIRMATION MODAL -->
+  <div class="modal-backdrop" id="stopModalBackdrop" onclick="closeStopModal(event)">
+    <div class="dialog-box" onclick="event.stopPropagation()">
+      <div class="dialog-header">
+        <h3 class="dialog-title">Hentikan Bot Trading</h3>
+      </div>
+      <div class="dialog-body">
+        <p class="dialog-text">Apakah Anda yakin ingin menghentikan bot trading?</p>
+        <label class="dialog-checkbox-wrap">
+          <input type="checkbox" id="chkCloseLegsOnStop" checked>
+          <span>Tutup semua posisi aktif di market sekarang</span>
+        </label>
+        <p class="dialog-subtext">Jika posisi dibiarkan terbuka, exit Next S/R tidak akan berjalan karena bot dimatikan.</p>
+      </div>
+      <div class="dialog-footer">
+        <button type="button" class="btn btn-outline" onclick="closeStopModal()">Batal</button>
+        <button type="button" class="btn btn-danger" onclick="confirmStopBot()">Hentikan Bot</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CLOSE ALL POSITIONS MODAL (Modern Minimalist UI, No Native Confirm) -->
+  <div class="modal-backdrop" id="closeAllModalBackdrop" onclick="closeCloseAllModal(event)">
+    <div class="dialog-box" onclick="event.stopPropagation()">
+      <div class="dialog-header">
+        <div class="dialog-header-with-badge">
+          <h3 class="dialog-title">Tutup Semua Posisi Aktif</h3>
+          <span class="dialog-badge-danger">Market Order</span>
+        </div>
+      </div>
+      <div class="dialog-body">
+        <p class="dialog-text">Apakah Anda yakin ingin menutup seluruh posisi yang sedang terbuka di Binance sekarang?</p>
+        <div class="dialog-alert-box">
+          <div class="dialog-alert-icon" style="font-weight: 700; font-size: 15px; color: var(--color-amber);">!</div>
+          <div class="dialog-alert-content">
+            <span class="dialog-alert-title">Perhatian Eksekusi</span>
+            <span class="dialog-alert-desc">Seluruh order trailing stop dan perlindungan yang terkait akan dibatalkan, dan posisi akan diratakan (FLAT) seketika. Bot akan tetap aktif memantau pasar.</span>
+          </div>
+        </div>
+      </div>
+      <div class="dialog-footer">
+        <button type="button" class="btn btn-outline" onclick="closeCloseAllModal()">Batal</button>
+        <button type="button" class="btn btn-danger" id="btnConfirmCloseAll" onclick="confirmCloseAll()">Tutup Semua Posisi</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- COIN CUSTOMIZATION MODAL -->
+  <div class="modal-backdrop" id="coinEditorModalBackdrop" onclick="closeCoinEditor(event)" style="display: none;">
+    <div class="dialog-box" style="max-width: 600px; width: 95%; max-height: 90vh; overflow-y: auto;" onclick="event.stopPropagation()">
+      <div class="dialog-header">
+        <div class="dialog-header-with-badge">
+          <h3 class="dialog-title" id="coinEditorTitle">Kustomisasi Koin: BTCUSDT</h3>
+          <span class="dialog-badge-info" id="coinEditorBadge">Kustom</span>
+        </div>
+        <button class="drawer-close" onclick="closeCoinEditor()">&times;</button>
+      </div>
+      <div class="dialog-body" style="display: flex; flex-direction: column; gap: 14px;">
+        <label class="toggle-checkbox-label">
+          <input type="checkbox" id="coinCustomToggle" onchange="toggleCoinCustomFields(this.checked)">
+          <span>Gunakan Konfigurasi Kustom untuk Koin Ini</span>
+        </label>
+        <span class="field-help">Jika dimatikan, koin ini akan otomatis mengikuti pengaturan Global Default.</span>
+
+        <div id="coinCustomFieldsWrap" style="display: flex; flex-direction: column; gap: 14px;">
+          <!-- Timeframe & Indicator -->
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label for="coinInterval">Timeframe Bar</label>
+              <select id="coinInterval" class="form-select">
+                <option value="1m">1m (1 Menit)</option>
+                <option value="3m">3m (3 Menit)</option>
+                <option value="5m">5m (5 Menit)</option>
+                <option value="15m">15m (15 Menit)</option>
+                <option value="30m">30m (30 Menit)</option>
+                <option value="1h">1h (1 Jam)</option>
+                <option value="4h">4h (4 Jam)</option>
+                <option value="1d">1d (1 Hari)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="coinIndType">Tipe VolStep</label>
+              <select id="coinIndType" class="form-select" onchange="switchCoinEditorInd(this.value)">
+                <option value="anchor_stdev">Anchor + StDev (Default)</option>
+                <option value="anchor_atr">Anchor + ATR</option>
+                <option value="stdev">StDev Murni (Tanpa Anchor)</option>
+                <option value="atr">ATR Murni (Tanpa Anchor)</option>
+                <option value="adaptive_er">Adaptive ER (Chop Filter)</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="coinIndStandardGroup" class="form-grid-2">
+            <div class="form-group">
+              <label for="coinLookback">Lookback Period</label>
+              <input type="number" id="coinLookback" class="form-input" min="1" max="500">
+            </div>
+            <div class="form-group">
+              <label for="coinMultiplier">Multiplier Step</label>
+              <input type="number" id="coinMultiplier" class="form-input" step="0.1" min="0.1" max="20.0">
+            </div>
+          </div>
+
+          <div id="coinIndErGroup" style="display: none;">
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label for="coinErTrLen">Range EMA (trLen)</label>
+                <input type="number" id="coinErTrLen" class="form-input" min="5" max="500" step="1" value="100">
+              </div>
+              <div class="form-group">
+                <label for="coinErBaseMult">Base Multiplier</label>
+                <input type="number" id="coinErBaseMult" class="form-input" min="0.1" max="20" step="0.1" value="1.0">
+              </div>
+            </div>
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label for="coinErLen">ER Period (erLen)</label>
+                <input type="number" id="coinErLen" class="form-input" min="3" max="100" step="1" value="20">
+              </div>
+              <div class="form-group">
+                <label for="coinErChopBuffer">Chop Buffer</label>
+                <input type="number" id="coinErChopBuffer" class="form-input" min="0.0" max="5.0" step="0.1" value="0.6">
+              </div>
+            </div>
+          </div>
+
+          <!-- Margin & Leverage -->
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label for="coinMarginType">Mode Margin</label>
+              <select id="coinMarginType" class="form-select" onchange="switchCoinEditorMargin(this.value)">
+                <option value="pct">Persentase Saldo (% Balance)</option>
+                <option value="fixed">Nominal Tetap ($ USDT)</option>
+              </select>
+            </div>
+            <div class="form-group" id="coinMarginPctGroup">
+              <label for="coinMarginPct">Margin per Posisi (%)</label>
+              <input type="number" id="coinMarginPct" class="form-input" step="0.5" min="0.5" max="100.0">
+            </div>
+            <div class="form-group" id="coinMarginFixedGroup" style="display: none;">
+              <label for="coinMarginFixed">Margin per Posisi ($ USDT)</label>
+              <input type="number" id="coinMarginFixed" class="form-input" step="0.1" min="0.1" max="10000.0">
+            </div>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label for="coinPosMode">Mode Posisi Koin</label>
+              <select id="coinPosMode" class="form-select">
+                <option value="global">Ikuti Global Default</option>
+                <option value="Single">Single Mode (One-Way / Flip)</option>
+                <option value="Hedge">Hedge Mode (Dual LONG + SHORT)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="coinLeverageMode">Mode Leverage</label>
+              <select id="coinLeverageMode" class="form-select" onchange="switchCoinLeverageMode(this.value)">
+                <option value="global">Ikuti Global</option>
+                <option value="manual">Manual</option>
+                <option value="auto_max">Auto Max Binance</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group" id="coinLeverageGroup">
+            <label for="coinLeverage">Leverage (x)</label>
+            <input type="number" id="coinLeverage" class="form-input" min="1" max="125">
+          </div>
+
+          <div class="form-group">
+            <label for="coinTrailingStrat">Strategi Trailing</label>
+            <select id="coinTrailingStrat" class="form-select" onchange="switchCoinEditorStrategy(this.value)">
+              <option value="classic">Classic % Trail (Perubahan Harga)</option>
+              <option value="stepped">Stepped ROI Trail (Multi-Tier)</option>
+              <option value="hybrid">Hybrid 50/50 (Limit TP + Runner)</option>
+              <option value="tp_runner">TP1 + TP2 + Runner (BE Next Bar)</option>
+              <option value="auto_quant">Auto Quant (1500 Kline + Fibo + aggTrade)</option>
+              <option value="auto_quant_v2">Auto Quant v2 (Bias Non-EMA + Vol + Flow)</option>
+              <option value="follow_sr">Follow Step SR (1-Step Trail SL)</option>
+              <option value="sr_flip">Pure S/R Hold &amp; Flip (Profit Cooldown | Loss Switch)</option>
+              <option value="single">Single Net ROI Trail (% Margin)</option>
+            </select>
+          </div>
+
+          <!-- Classic Price % Trailing Params -->
+          <div id="coinStratClassicSec" class="dynamic-strat-sec">
+            <div class="form-section-title">Parameter Classic % Trail (Harga)</div>
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label for="coinTrailAct">Trailing Aktivasi (% Harga)</label>
+                <input type="number" id="coinTrailAct" class="form-input" step="0.1" min="0.1" value="0.6">
+              </div>
+              <div class="form-group">
+                <label for="coinTrailCb">Callback Rate (% Harga)</label>
+                <input type="number" id="coinTrailCb" class="form-input" step="0.05" min="0.05" max="10.0" value="0.3">
+              </div>
+            </div>
+          </div>
+
+          <!-- Single ROI Trailing Params -->
+          <div id="coinStratSingleSec" class="dynamic-strat-sec" style="display: none;">
+            <div class="form-section-title">Parameter Single Net ROI % Trailing</div>
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label for="coinTpRoi">Target PnL / TP ROI (%)</label>
+                <input type="number" id="coinTpRoi" class="form-input" step="0.5" min="0.5" value="10.0">
+              </div>
+              <div class="form-group">
+                <label for="coinCbPct">Callback Rate ROI (%)</label>
+                <input type="number" id="coinCbPct" class="form-input" step="0.1" min="0.1" max="10.0" value="5.0">
+              </div>
+            </div>
+          </div>
+
+          <!-- Stepped Trailing Params -->
+          <div id="coinStratSteppedSec" class="dynamic-strat-sec" style="display: none;">
+            <div class="form-section-title">Parameter Stepped Trailing</div>
+            <div class="form-group">
+              <label for="coinSteppedConfig">Daftar Langkah Tangga (ROI:Callback:Lock)</label>
+              <input type="text" id="coinSteppedConfig" class="form-input" placeholder="12:7:0, 25:5:15, 50:3.5:30">
+            </div>
+          </div>
+
+          <!-- Hybrid Trailing Params -->
+          <div id="coinStratHybridSec" class="dynamic-strat-sec" style="display: none;">
+            <div class="form-section-title">Parameter Hybrid TP1 + Trailing Runner</div>
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label for="coinHybTp1Ratio">Porsi TP1 (%)</label>
+                <input type="number" id="coinHybTp1Ratio" class="form-input" step="1" min="10" max="90">
+              </div>
+              <div class="form-group">
+                <label for="coinHybTp1Roi">Target TP1 (%)</label>
+                <input type="number" id="coinHybTp1Roi" class="form-input" step="0.5" min="0.5">
+              </div>
+            </div>
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label for="coinHybRunnerLockRoi">Kunci Minimal Runner (%)</label>
+                <input type="number" id="coinHybRunnerLockRoi" class="form-input" step="0.5" min="0">
+              </div>
+              <div class="form-group">
+                <label for="coinHybRunnerCbPct">Callback Runner (%)</label>
+                <input type="number" id="coinHybRunnerCbPct" class="form-input" step="0.1" min="0.1">
+              </div>
+            </div>
+          </div>
+
+          <!-- TP1 + TP2 + Runner Params -->
+          <div id="coinStratTpRunnerSec" class="dynamic-strat-sec" style="display: none;">
+            <div class="form-section-title">Parameter TP1 + TP2 + Runner (BE Next Bar)</div>
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label for="coinTpRunnerBasis">Basis Target</label>
+                <select id="coinTpRunnerBasis" class="form-select" onchange="switchCoinTpRunnerBasis(this.value)">
+                  <option value="roi">1. Based Net ROI %</option>
+                  <option value="price">2. Based Perubahan Harga %</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="coinBeSlippagePct">Slippage BE (%)</label>
+                <input type="number" id="coinBeSlippagePct" class="form-input" step="0.01" min="0" max="2" value="0.05">
+              </div>
+            </div>
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label for="coinTp1SizePct">Porsi TP1 (%)</label>
+                <input type="number" id="coinTp1SizePct" class="form-input" step="5" min="5" max="95" value="50">
+              </div>
+              <div class="form-group">
+                <label for="coinTp2SizePct">Porsi TP2 (%)</label>
+                <input type="number" id="coinTp2SizePct" class="form-input" step="5" min="0" max="95" value="25">
+              </div>
+            </div>
+            <div id="coinTpRunnerRoiGroup">
+              <div class="form-grid-2">
+                <div class="form-group">
+                  <label for="coinTp1Roi">TP1 Net ROI (%)</label>
+                  <input type="number" id="coinTp1Roi" class="form-input" step="0.5" min="1" value="12">
+                </div>
+                <div class="form-group">
+                  <label for="coinTp2Roi">TP2 Net ROI (%)</label>
+                  <input type="number" id="coinTp2Roi" class="form-input" step="0.5" min="2" value="25">
+                </div>
+              </div>
+              <div class="form-group">
+                <label for="coinTpBeRoi">BE Net ROI % (Next Bar)</label>
+                <input type="number" id="coinTpBeRoi" class="form-input" step="0.5" min="0" value="0">
+              </div>
+            </div>
+            <div id="coinTpRunnerPxGroup" style="display: none;">
+              <div class="form-grid-2">
+                <div class="form-group">
+                  <label for="coinTp1PxPct">TP1 Harga (%)</label>
+                  <input type="number" id="coinTp1PxPct" class="form-input" step="0.1" min="0.05" value="1.0">
+                </div>
+                <div class="form-group">
+                  <label for="coinTp2PxPct">TP2 Harga (%)</label>
+                  <input type="number" id="coinTp2PxPct" class="form-input" step="0.1" min="0.1" value="2.0">
+                </div>
+              </div>
+              <div class="form-group">
+                <label for="coinTpBePxPct">BE Harga % (Next Bar)</label>
+                <input type="number" id="coinTpBePxPct" class="form-input" step="0.05" min="0" value="0">
+              </div>
+            </div>
+            <label style="display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; cursor: pointer;">
+              <input type="checkbox" id="coinBeCoverFee" checked style="width: 15px; height: 15px; accent-color: var(--color-cyan);">
+              <span>BE Kompensasi Fee + Slippage ($0 net)</span>
+            </label>
+          </div>
+
+          <!-- Auto Quant Params -->
+          <div id="coinStratAutoQuantSec" class="dynamic-strat-sec" style="display: none;">
+            <div class="form-section-title" id="coinAqTitle">Auto Quant (0 Input Manual)</div>
+            <div class="aq-info-box" id="coinAqBoxV1">
+              <ul class="aq-points">
+                <li>Entry per S/R VolStep.</li>
+                <li>Auto SL dari Winner MAE P85 (1500 kline).</li>
+                <li>HOLD / EXIT dinamis oleh Auto-Fibo, @aggTrade, dan OI.</li>
+              </ul>
+            </div>
+            <div class="aq-info-box" id="coinAqBoxV2" style="display: none;">
+              <ul class="aq-points">
+                <li>Bias dominan non-EMA (harga + volume kline + struktur S/R + @aggTrade + OI).</li>
+                <li>Skip entry melawan tren dominan tanpa konfirmasi volume &amp; flow kuat.</li>
+                <li>Filter live SL anti-kedip (>= 4s + fail-closed) dan proteksi puncak climax.</li>
+              </ul>
+            </div>
+          </div>
+
+          <!-- Follow Step SR Params -->
+          <div id="coinStratFollowSrSec" class="dynamic-strat-sec" style="display: none;">
+            <div class="form-section-title">Parameter Follow Step SR (1-Step Trail SL)</div>
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label for="coinSrShiftMode">Acuan Geser SL</label>
+                <select id="coinSrShiftMode" class="form-select">
+                  <option value="prior">1 Step di Belakang (Prior EQ)</option>
+                  <option value="current">Exact Step Baru (Current EQ)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="coinSrSlBufferPct">Buffer SL dari SR (%)</label>
+                <input type="number" id="coinSrSlBufferPct" class="form-input" step="0.05" min="0" max="5" value="0">
+              </div>
+            </div>
+          </div>
+
+          <!-- Pure S/R Hold & Flip Params -->
+          <div id="coinStratSrFlipSec" class="dynamic-strat-sec" style="display: none;">
+            <div class="form-section-title">Pure S/R Hold &amp; Flip</div>
+            <div class="form-group">
+              <label for="coinSrFlipCooldownMin">Cooldown Setelah Profit (Menit)</label>
+              <input type="number" id="coinSrFlipCooldownMin" class="form-input" step="0.5" min="0" max="120" value="3">
+            </div>
+          </div>
+
+          <!-- Mode Eksekusi Exit Trailing per-koin -->
+          <div class="form-grid-2" style="margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-subtle);">
+            <div class="form-group">
+              <label for="coinTrailExecMode">Mode Eksekusi Exit Trailing</label>
+              <select id="coinTrailExecMode" class="form-select" onchange="switchCoinTrailExecMode(this.value)">
+                <option value="market">Market (Instan)</option>
+                <option value="smart_limit">Smart Limit (Maker)</option>
+              </select>
+            </div>
+            <div class="form-group" id="coinTrailLimitTimeoutGroup" style="display: none;">
+              <label for="coinTrailLimitTimeout">Batas Tunggu Limit (Detik)</label>
+              <input type="number" id="coinTrailLimitTimeout" class="form-input" min="0" max="60" step="0.5" value="1.5">
+            </div>
+          </div>
+
+          <!-- Live S/R Cut Loss Setting per-koin -->
+          <div class="form-group" style="margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-subtle);">
+            <label class="dialog-checkbox-wrap" style="cursor: pointer; display: flex; align-items: center; gap: 8px;">
+              <input type="checkbox" id="coinLiveSrCutLoss" checked>
+              <span style="font-weight: 600; color: var(--text-primary);">Cut Loss Instan S/R Berlawanan Live</span>
+            </label>
+            <span class="field-help">Jika aktif, posisi berlawanan langsung di-cut loss seketika saat S/R berlawanan muncul live, tanpa menunggu candle bar close.</span>
+          </div>
+        </div>
+      </div>
+      <div class="dialog-footer">
+        <button type="button" class="btn btn-outline" onclick="closeCoinEditor()">Batal</button>
+        <button type="button" class="btn btn-primary" onclick="saveCoinEditor()">Terapkan Kustomisasi</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATION CONTAINER -->
+  <div class="toast-container" id="toastContainer"></div>

@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TradeBot [PIXEL SUNSET]</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'><rect width='16' height='16' fill='%23250a4d'/><rect x='6' y='1' width='4' height='2' fill='%23ffd15c'/><rect x='7' y='3' width='2' height='2' fill='%23fb8f4c'/><rect x='3' y='5' width='10' height='8' fill='%23fffcf0'/><rect x='2' y='7' width='1' height='4' fill='%23cc318b'/><rect x='13' y='7' width='1' height='4' fill='%23cc318b'/><rect x='5' y='7' width='2' height='2' fill='%233d1878'/><rect x='9' y='7' width='2' height='2' fill='%233d1878'/><rect x='5' y='10' width='6' height='1' fill='%230a733e'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Press+Start+2P&family=Silkscreen:wght@400;700&family=Space+Mono:wght@400;700&family=VT323&display=swap" rel="stylesheet">
+  <script>
+    try {
+      var savedTheme = localStorage.getItem("vstep_theme");
+      if (savedTheme === "dark") document.documentElement.dataset.theme = "dark";
+    } catch (e) {}
+  </script>
+  <link rel="stylesheet" href="/static/css/base.css?v=20261212">
+  <link rel="stylesheet" href="/static/css/dashboard_market.css?v=20261212">
+  <link rel="stylesheet" href="/static/css/dashboard_panels.css?v=20261212">
+  <link rel="stylesheet" href="/static/css/modals.css?v=20261212">
+  <link rel="stylesheet" href="/static/css/responsive.css?v=20261212">
+</head>
+<body>
+  {% include 'partials/dashboard.html' %}
+
+  {% include 'partials/settings_drawer.html' %}
+
+  {% include 'partials/modals.html' %}
+
+  <script src="/static/js/state.js?v=20261212"></script>
+  <script src="/static/js/dashboard.js?v=20261212"></script>
+  <script src="/static/js/fvg_ui.js?v=20261212"></script>
+  <script src="/static/js/arb_ui.js?v=20261212"></script>
+  <script src="/static/js/settings_global.js?v=20261212"></script>
+  <script src="/static/js/settings_coins.js?v=20261212"></script>
+  <script src="/static/js/app.js?v=20261212"></script>
+</body>
+</html>
