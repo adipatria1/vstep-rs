@@ -1,0 +1,136 @@
+        <!-- VOLSTEP ATR-WIDE + ML RIDGE SECTION (MODULAR DEDICATED PANEL) -->
+        <div id="atrWideModeSection" style="display: none;">
+          <div class="form-section">
+            <div class="form-section-title">1. Preset &amp; VolStep Anchor ATR</div>
+            <div class="form-group">
+              <div class="label-tip-row">
+                <label for="cfgAtrModePreset">Pilih Preset</label>
+                <button type="button" class="help-tip-btn" id="tipAtrModePreset" data-tip="Juara #1 riset: 3m Anchor ATR (200/4.0) + ML Ridge Top-30% + Hourly Top-3 Gainer (Ret/DD 4.02x @ 5 bp)." aria-label="Tips Preset ATR-Wide" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+              </div>
+              <select id="cfgAtrModePreset" class="form-select" onchange="applyAtrModePreset(this.value)">
+                <option value="ml_3m_hourly" selected>* 3m ML Top-3 Hourly (Terbaik | Ret/DD 4.02x)</option>
+                <option value="noml_5m_daily">5m No-ML Top-5 Daily (Rule Murni | Ret/DD 2.62x)</option>
+                <option value="ml_3m_tight">3m ML Top-15% Ketat (Taker Resilient)</option>
+                <option value="custom">Custom (Manual)</option>
+              </select>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="cfgAtrModeInterval">Timeframe Candle</label>
+                <select id="cfgAtrModeInterval" class="form-select" onchange="markAtrModeCustom()">
+                  <option value="1m">1m (Eksperimental)</option>
+                  <option value="3m" selected>3m (Terbaik + ML)</option>
+                  <option value="5m">5m (Terbaik No-ML)</option>
+                  <option value="15m">15m (Swing)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <div class="label-tip-row">
+                  <label for="cfgAtrModeVolLen">ATR Length</label>
+                  <button type="button" class="help-tip-btn" data-tip="Panjang Wilder RMA ATR untuk Anchor VolStep (standar riset: 200)." aria-label="Tips ATR Length" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+                </div>
+                <input type="number" id="cfgAtrModeVolLen" class="form-input" min="20" max="500" step="10" value="200" onchange="markAtrModeCustom()">
+              </div>
+            </div>
+
+            <div class="form-group" style="margin-top: 8px;">
+              <div class="label-tip-row">
+                <label for="cfgAtrModeVolMult">Anchor Step Multiplier (x ATR)</label>
+                <button type="button" class="help-tip-btn" data-tip="Lebar band VolStep Anchor = N x ATR(200). Nilai riset terbaik: 4.0." aria-label="Tips Anchor Multiplier" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+              </div>
+              <input type="number" id="cfgAtrModeVolMult" class="form-input" min="0.5" max="15" step="0.5" value="4.0" onchange="markAtrModeCustom()">
+            </div>
+          </div>
+
+          <div class="form-section">
+            <div class="form-section-title">2. Scanner &amp; Rotasi Koin</div>
+            <div class="form-group">
+              <div class="label-tip-row">
+                <label for="cfgAtrModeCoinMode">Sumber Koin</label>
+                <button type="button" class="help-tip-btn" data-tip="Gunakan Top Gainers (24j) dengan Max 3 koin &amp; Rescan 60m untuk mode ML, atau Max 5 koin &amp; Rescan 1440m untuk No-ML." aria-label="Tips Sumber Koin ATR-Wide" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+              </div>
+              <select id="cfgAtrModeCoinMode" class="form-select" onchange="switchAtrModeCoinSource(this.value); markAtrModeCustom();">
+                <option value="top_gainers" selected>Top Gainers (24 Jam)</option>
+                <option value="top_gainers_losers">Top Gainers &amp; Losers</option>
+                <option value="top_losers">Top Losers (24 Jam)</option>
+                <option value="manual">Manual (Daftar Koin)</option>
+              </select>
+            </div>
+
+            <div id="secAtrModeManualCoins" class="form-group" style="display: none;">
+              <label for="cfgAtrModeManualSymbols">Daftar Simbol Manual</label>
+              <input type="text" id="cfgAtrModeManualSymbols" class="form-input" value="ETHUSDT, SOLUSDT, ADAUSDT" placeholder="ETHUSDT, SOLUSDT, ADAUSDT">
+            </div>
+
+            <div id="secAtrModeScannerInputs" class="form-row">
+              <div class="form-group">
+                <div class="label-tip-row">
+                  <label for="cfgAtrModeMaxCoins">Top Koin Aktif</label>
+                  <button type="button" class="help-tip-btn" data-tip="Jumlah Top Gainer yang dipantau dan ditrading bersamaan (3 untuk ML 1j, 5 untuk No-ML 24j)." aria-label="Tips Top Koin" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+                </div>
+                <input type="number" id="cfgAtrModeMaxCoins" class="form-input" min="1" max="20" step="1" value="3" onchange="markAtrModeCustom()">
+              </div>
+              <div class="form-group">
+                <div class="label-tip-row">
+                  <label for="cfgAtrModeRescanMin">Re-Scan (Menit)</label>
+                  <button type="button" class="help-tip-btn" data-tip="60 = rotasi per 1 jam (terbaik + ML). 1440 = rotasi per 24 jam (terbaik tanpa ML)." aria-label="Tips Re-Scan" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+                </div>
+                <input type="number" id="cfgAtrModeRescanMin" class="form-input" min="0" max="1440" step="10" value="60" onchange="markAtrModeCustom()">
+              </div>
+            </div>
+          </div>
+
+          <div class="form-section">
+            <div class="form-section-title">3. Exit ATR-Wide &amp; Filter ML Ridge</div>
+            <div class="form-row">
+              <div class="form-group">
+                <div class="label-tip-row">
+                  <label for="cfgAtrModeSlMult">SL Awal (x VolStep)</label>
+                  <button type="button" class="help-tip-btn" data-tip="Stop Loss keras (STOP_MARKET) = N x band VolStep (default: 1.2x)." aria-label="Tips Mode SL ATR-Wide" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+                </div>
+                <input type="number" id="cfgAtrModeSlMult" class="form-input" min="0.2" max="10" step="0.1" value="1.2" onchange="markAtrModeCustom()">
+              </div>
+              <div class="form-group">
+                <div class="label-tip-row">
+                  <label for="cfgAtrModeActMult">Aktivasi Trail (x VolStep)</label>
+                  <button type="button" class="help-tip-btn" data-tip="Trailing mulai aktif setelah profit menyentuh N x VolStep (default: 1.5x)." aria-label="Tips Mode Act ATR-Wide" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+                </div>
+                <input type="number" id="cfgAtrModeActMult" class="form-input" min="0.2" max="20" step="0.1" value="1.5" onchange="markAtrModeCustom()">
+              </div>
+            </div>
+
+            <div class="form-row" style="margin-top: 8px;">
+              <div class="form-group">
+                <div class="label-tip-row">
+                  <label for="cfgAtrModeCbMult">Callback Trail (x VolStep)</label>
+                  <button type="button" class="help-tip-btn" data-tip="Jarak mundur dari puncak (x VolStep) untuk eksekusi trailing exit (default: 0.6x)." aria-label="Tips Mode Cb ATR-Wide" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+                </div>
+                <input type="number" id="cfgAtrModeCbMult" class="form-input" min="0.1" max="10" step="0.1" value="0.6" onchange="markAtrModeCustom()">
+              </div>
+              <div class="form-group">
+                <div class="label-tip-row">
+                  <label for="cfgAtrModeMaxHold">Max Hold (Bar)</label>
+                  <button type="button" class="help-tip-btn" data-tip="Batas maksimal bar menahan posisi (120 @ 3m atau 72 @ 5m = 6 jam; 0 = off)." aria-label="Tips Mode Max Hold" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+                </div>
+                <input type="number" id="cfgAtrModeMaxHold" class="form-input" min="0" max="5000" step="6" value="120" onchange="markAtrModeCustom()">
+              </div>
+            </div>
+
+            <div class="form-row" style="margin-top: 10px; align-items: end;">
+              <div class="form-group">
+                <label style="display: flex; align-items: center; gap: 8px; font-size: 12px; cursor: pointer;">
+                  <input type="checkbox" id="chkAtrModeMlEnabled" checked onchange="markAtrModeCustom()" style="width: 15px; height: 15px; accent-color: var(--color-cyan);">
+                  <span>Aktifkan Filter ML Ridge (18 Fitur)</span>
+                </label>
+              </div>
+              <div class="form-group">
+                <div class="label-tip-row">
+                  <label for="cfgAtrModeMlTopPct">Seleksi Top (%)</label>
+                  <button type="button" class="help-tip-btn" data-tip="Hanya entry sinyal S/R dengan skor Ridge masuk Top N% (default 30%)." aria-label="Tips Top Persen ML" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+                </div>
+                <input type="number" id="cfgAtrModeMlTopPct" class="form-input" min="5" max="95" step="5" value="30" onchange="markAtrModeCustom()">
+              </div>
+            </div>
+          </div>
+        </div><!-- /#atrWideModeSection -->

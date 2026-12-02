@@ -197,6 +197,12 @@ pub struct BotConfig {
     pub sr_shift_mode: String,
     pub sr_sl_buffer_pct: f64,
     pub sr_flip_cooldown_min: f64,
+    pub atr_sl_mult: f64,
+    pub atr_act_mult: f64,
+    pub atr_cb_mult: f64,
+    pub atr_max_hold_bars: usize,
+    pub atr_ml_enabled: bool,
+    pub atr_ml_top_pct: f64,
     pub bot_mode: String,
     pub fvg_preset: String,
     pub fvg_coin_source: String,
@@ -321,6 +327,12 @@ impl Default for BotConfig {
             sr_shift_mode: "prior".into(),
             sr_sl_buffer_pct: 0.0,
             sr_flip_cooldown_min: 3.0,
+            atr_sl_mult: 1.2,
+            atr_act_mult: 1.5,
+            atr_cb_mult: 0.6,
+            atr_max_hold_bars: 120,
+            atr_ml_enabled: true,
+            atr_ml_top_pct: 30.0,
             bot_mode: "classic_volstep".into(),
             fvg_preset: "scalp_5m".into(),
             fvg_coin_source: "top_gainers_losers".into(),
@@ -525,6 +537,12 @@ pub fn merge_and_normalize_config(current: &BotConfig, patch: &Map<String, Value
         new_cfg.line_mode = "Anchor".into();
         new_cfg.vol_type = "ER".into();
         new_cfg.trail_strategy = "fvg_er_quant".into();
+    } else if new_cfg.bot_mode.eq_ignore_ascii_case("atr_wide_ml") {
+        new_cfg.ind_type = "anchor_atr".into();
+        new_cfg.line_mode = "Anchor".into();
+        new_cfg.vol_type = "ATR".into();
+        new_cfg.trail_strategy = "atr_wide".into();
+        new_cfg.execution_profile = "global".into();
     } else {
         match new_cfg.ind_type.trim().to_ascii_lowercase().as_str() {
             "adaptive_er" | "er" => {

@@ -4,6 +4,7 @@ mod bot_runner;
 mod config;
 mod fvg_quant;
 mod market_workers;
+mod ml_quant;
 mod state;
 mod trader_engine;
 mod trader_strategies;

@@ -15,9 +15,9 @@ use crate::trader_strategies::{
     aq_allow_sr_exit, aq_v2_allow_entry, calc_act_price, calc_cb_price_pct,
     calc_follow_sr_sl, calc_funding_condition, calc_net_roi, calc_roi_px, calc_tp_runner_be_px,
     calc_tp_runner_target_px, eval_trail_tick, fmt_price, format_close_reason,
-    fvg_leg_exit_reason, get_funding_snapshot, init_auto_quant_leg, is_aq_strategy, quantize_f64,
-    Leg, LogLine, PendingFvgMeta, StratCfg, HEDGE_MAX_MARGIN_PCT, MIN_LEG_MARGIN_USDT,
-    MIN_LEG_NOTIONAL_USDT,
+    fvg_leg_exit_reason, get_funding_snapshot, init_atr_wide_leg, init_auto_quant_leg,
+    is_aq_strategy, quantize_f64, Leg, LogLine, PendingFvgMeta, StratCfg, HEDGE_MAX_MARGIN_PCT,
+    MIN_LEG_MARGIN_USDT, MIN_LEG_NOTIONAL_USDT,
 };
 use crate::volstep_engine::VolStepEngine;
 
@@ -653,6 +653,15 @@ impl SymbolTrader {
                     return;
                 }
             } else {
+                if self.cfg.trail_strategy == "atr_wide" {
+                    self.push_log(
+                        format!("{} step {} diabaikan (ATR-Wide hold sampai SL/Trail/MaxHold)", self.sym, tag),
+                        "dim",
+                        "info",
+                    )
+                    .await;
+                    return;
+                }
                 if is_aq_strategy(&self.cfg.trail_strategy) {
                     let oi_delta = self.ctx.read().await.oi.get(&self.sym).map(|o| o.delta_pct);
                     let (allow_flip, hold_msg) = {
@@ -715,6 +724,52 @@ impl SymbolTrader {
                 self.push_log(format!("{} step {}: {}", self.sym, tag, v2_msg), "yellow", "info")
                     .await;
                 return;
+            }
+        }
+        if self.cfg.trail_strategy == "atr_wide" && self.cfg.atr_ml_enabled {
+            let ml_opt = self.ctx.read().await.atr_ml_model.clone();
+            if let Some(m) = ml_opt {
+                let (bars_vec, step_vv, jump_vv, consec, dur) = {
+                    let eng = self.eng.read().await;
+                    let bv: Vec<_> = eng.closed_ml_bars.iter().copied().collect();
+                    (
+                        bv,
+                        eng.confirmed_vol_value.or(eng.live_vol_value).unwrap_or(0.0),
+                        eng.ml_last_step_jump_vv,
+                        eng.ml_consec_cnt,
+                        eng.ml_last_step_dur,
+                    )
+                };
+                if let Some(score) = m.score_bar_list(&bars_vec, step_dir, step_vv, jump_vv, consec, dur) {
+                    if score < m.threshold_bp {
+                        self.push_log(
+                            format!(
+                                "🚫 {} step {} dilewati ML ({:+.1}bp < cutoff {:+.1}bp Top-{:.0}% | N={})",
+                                self.sym, tag, score, m.threshold_bp, m.top_pct, m.n_samples
+                            ),
+                            "yellow",
+                            "info",
+                        )
+                        .await;
+                        return;
+                    }
+                    self.push_log(
+                        format!(
+                            "🧠 {} step {} LOLOS ML ({:+.1}bp >= {:+.1}bp Top-{:.0}% | N={})",
+                            self.sym, tag, score, m.threshold_bp, m.top_pct, m.n_samples
+                        ),
+                        "bright_green",
+                        "info",
+                    )
+                    .await;
+                }
+            } else {
+                self.push_log(
+                    format!("⚠️ {} step {}: model ML belum siap (<30 sampel), entry ATR-Wide tetap jalan", self.sym, tag),
+                    "yellow",
+                    "info",
+                )
+                .await;
             }
         }
         self.open_single(step_dir, close_p).await;
@@ -1168,6 +1223,21 @@ impl SymbolTrader {
                 leg.trail_mode = "soft".into();
                 mode_hint = format!("Pure S/R Hold (Cooldown Profit {}m)", self.cfg.sr_flip_cooldown_min);
             }
+            "atr_wide" => {
+                let eng = self.eng.read().await;
+                init_atr_wide_leg(&self.cfg, &self.info, &eng, &mut leg);
+                let sl_str = fmt_price(decimals, leg.sl_price);
+                let act_str = fmt_price(decimals, leg.act_price);
+                let ml_tag = if self.cfg.atr_ml_enabled {
+                    format!("ML Top-{:.0}%", self.cfg.atr_ml_top_pct)
+                } else {
+                    "No-ML".into()
+                };
+                mode_hint = format!(
+                    "ATR-Wide [{}] SL={} Act={} (Cb {:.1}x | Hold {})",
+                    ml_tag, sl_str, act_str, self.cfg.atr_cb_mult, self.cfg.atr_max_hold_bars
+                );
+            }
             "fvg_er_quant" => {
                 leg.act_price = None;
                 leg.cb_price_pct = 0.0;
@@ -1219,7 +1289,11 @@ impl SymbolTrader {
 
         if self.cfg.emergency_sl > 0.0 {
             let esl = avg * (1.0 - (side as f64) * self.cfg.emergency_sl);
-            leg.sl_price = Some(quantize_f64(esl, &self.info.tick, RoundingStrategy::MidpointNearestEven));
+            let q_esl = quantize_f64(esl, &self.info.tick, RoundingStrategy::MidpointNearestEven);
+            leg.sl_price = Some(match leg.sl_price {
+                Some(prev) => if side == 1 { prev.max(q_esl) } else { prev.min(q_esl) },
+                None => q_esl,
+            });
         }
         {
             let inner = self.inner.read().await;
@@ -1715,7 +1789,7 @@ impl SymbolTrader {
         if is_aq_strategy(strat)
             || matches!(
                 strat,
-                "stepped" | "hybrid" | "tp_runner" | "follow_sr" | "sr_flip" | "fvg_er_quant"
+                "stepped" | "hybrid" | "tp_runner" | "follow_sr" | "sr_flip" | "fvg_er_quant" | "atr_wide"
             )
             || self.cfg.trail_exec_mode == "smart_limit"
         {

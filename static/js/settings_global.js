@@ -97,6 +97,7 @@ function switchTrailingStrategy(strat) {
   const secAutoQuant = document.getElementById("secAutoQuantSettings");
   const secFollowSr = document.getElementById("secFollowSrSettings");
   const secSrFlip = document.getElementById("secSrFlipSettings");
+  const secAtrWide = document.getElementById("secAtrWideSettings");
 
   const isClassic = (strat === "classic" || (strat === "single" && currentConfig?.trail_mode_type !== "roi"));
   const isRoi = (strat === "single_roi" || (strat === "single" && currentConfig?.trail_mode_type === "roi"));
@@ -108,6 +109,7 @@ function switchTrailingStrategy(strat) {
   if (secTpRunner) secTpRunner.style.display = (strat === "tp_runner") ? "block" : "none";
   if (secFollowSr) secFollowSr.style.display = (strat === "follow_sr") ? "block" : "none";
   if (secSrFlip) secSrFlip.style.display = (strat === "sr_flip") ? "block" : "none";
+  if (secAtrWide) secAtrWide.style.display = (strat === "atr_wide") ? "block" : "none";
   const isAq = (strat === "auto_quant" || strat === "auto_quant_v2");
   if (secAutoQuant) secAutoQuant.style.display = isAq ? "block" : "none";
 
@@ -141,12 +143,33 @@ function switchTrailingStrategy(strat) {
     stratTip = "Follow Step SR: SL awal di SR sebelumnya lalu geser bertahap tiap muncul step SR searah baru.";
   } else if (strat === "sr_flip") {
     stratTip = "Hold ikut sinyal S/R dan exit hanya saat S/R berlawanan: jika profit cooldown dulu, jika loss langsung switch sinyal.";
+  } else if (strat === "atr_wide") {
+    stratTip = "VolStep ATR-Wide: SL 1.2x, Aktivasi 1.5x, Callback 0.6x VolStep + optional filter ML Ridge 18 fitur (Top-30%).";
   } else if (isRoi) {
     stratTip = "Trailing satu tahap konstan berbasis Net ROI modal margin setelah dipotong estimasi fee.";
   }
   if (typeof setHelpTip === "function") {
     setHelpTip("tipTrailStrategy", stratTip);
   }
+}
+
+function applyAtrWidePreset(preset) {
+  const isMl = (preset === "ml_3m_hourly");
+  switchCoinMode("top_gainers");
+  if (document.getElementById("cfgMaxActiveCoins")) document.getElementById("cfgMaxActiveCoins").value = isMl ? 3 : 5;
+  if (document.getElementById("cfgScannerRescanMin")) document.getElementById("cfgScannerRescanMin").value = isMl ? 60 : 1440;
+  if (document.getElementById("cfgInterval")) document.getElementById("cfgInterval").value = isMl ? "3m" : "5m";
+  if (document.getElementById("cfgIndType")) document.getElementById("cfgIndType").value = "anchor_atr";
+  switchGlobalIndType("anchor_atr");
+  if (document.getElementById("cfgVolLen")) document.getElementById("cfgVolLen").value = 200;
+  if (document.getElementById("cfgVolMult")) document.getElementById("cfgVolMult").value = 4.0;
+  if (document.getElementById("cfgAtrSlMult")) document.getElementById("cfgAtrSlMult").value = 1.2;
+  if (document.getElementById("cfgAtrActMult")) document.getElementById("cfgAtrActMult").value = 1.5;
+  if (document.getElementById("cfgAtrCbMult")) document.getElementById("cfgAtrCbMult").value = 0.6;
+  if (document.getElementById("cfgAtrMaxHoldBars")) document.getElementById("cfgAtrMaxHoldBars").value = isMl ? 120 : 72;
+  if (document.getElementById("chkAtrMlEnabled")) document.getElementById("chkAtrMlEnabled").checked = isMl;
+  if (document.getElementById("cfgAtrMlTopPct")) document.getElementById("cfgAtrMlTopPct").value = 30;
+  showToast(isMl ? "Preset 3m ATR-Wide + ML (Hourly Top-3) diterapkan" : "Preset 5m ATR-Wide No-ML (Daily Top-5) diterapkan", "success");
 }
 
 function switchCoinMode(mode) {
@@ -254,6 +277,10 @@ const MODE_VIEW_META = {
     title: "FVG + ER Quant",
     subtitle: "Screener 4-tahap, zona Fair Value Gap & adaptive exit",
   },
+  atr_wide_ml: {
+    title: "ATR-Wide + ML",
+    subtitle: "VolStep Anchor ATR (200/4.0), Exit 1.2/1.5/0.6x ATR & Filter ML Ridge",
+  },
   arbitrage: {
     title: "Arbitrage & Stat-Arb",
     subtitle: "Cross-Pair OLS Z-Score & Dual-Quote VIP 0",
@@ -266,6 +293,7 @@ function getSavedTradingMode(cfg) {
   if (appM === "arbitrage") return "arbitrage";
   const botM = String(c.bot_mode || "classic_volstep").toLowerCase();
   if (botM === "fvg_er_quant") return "fvg_er";
+  if (botM === "atr_wide_ml") return "atr_wide_ml";
   let execP = String(c.execution_profile || "").toLowerCase();
   if (execP !== "global" && execP !== "custom") {
     const ovs = c.coin_overrides || {};
@@ -303,6 +331,7 @@ function refreshHubSummary() {
     ["volstep_custom", "modeCardVolstepCustom", "hubBadgeVolstepCustom"],
     ["fvg_er", "modeCardFvgEr", "hubBadgeFvgEr"],
     ["arbitrage", "modeCardArbitrage", "hubBadgeArbitrage"],
+    ["atr_wide_ml", "modeCardAtrWide", "hubBadgeAtrWide"],
   ];
   for (const [m, cardId, badgeId] of cardMap) {
     const card = document.getElementById(cardId);
@@ -335,6 +364,13 @@ function refreshHubSummary() {
   if (mArb) {
     const ast = (c.arb_strategy || "cross_pair_ols") === "dual_quote" ? "Dual-Quote" : "Cross-Pair OLS";
     mArb.textContent = ast;
+  }
+  const mAtr = document.getElementById("hubMetaAtrWide");
+  if (mAtr) {
+    const tf = c.interval || "3m";
+    const mlLbl = (c.atr_ml_enabled !== false) ? `ML Top-${c.atr_ml_top_pct || 30}%` : "No-ML";
+    const src = (c.coin_mode || "top_gainers") === "manual" ? "Manual" : `Top-${c.max_active_coins || 3}`;
+    mAtr.textContent = `${tf} · ${mlLbl} · ${src}`;
   }
 }
 
@@ -412,6 +448,10 @@ function openSettingsView(view) {
   } else if (valid === "fvg_er") {
     if (typeof switchAppMode === "function") switchAppMode("trade");
     if (typeof switchBotMode === "function") switchBotMode("fvg_er_quant");
+    switchSettingsTab("global");
+  } else if (valid === "atr_wide_ml") {
+    if (typeof switchAppMode === "function") switchAppMode("trade");
+    if (typeof switchBotMode === "function") switchBotMode("atr_wide_ml");
     switchSettingsTab("global");
   } else if (valid === "arbitrage") {
     if (typeof switchAppMode === "function") switchAppMode("arbitrage");
@@ -601,6 +641,12 @@ async function openSettings() {
     if (document.getElementById("cfgSrShiftMode")) document.getElementById("cfgSrShiftMode").value = currentConfig.sr_shift_mode || "prior";
     if (document.getElementById("cfgSrSlBufferPct")) document.getElementById("cfgSrSlBufferPct").value = currentConfig.sr_sl_buffer_pct !== undefined ? currentConfig.sr_sl_buffer_pct : 0.0;
     if (document.getElementById("cfgSrFlipCooldownMin")) document.getElementById("cfgSrFlipCooldownMin").value = currentConfig.sr_flip_cooldown_min !== undefined ? currentConfig.sr_flip_cooldown_min : 3.0;
+    if (document.getElementById("cfgAtrSlMult")) document.getElementById("cfgAtrSlMult").value = currentConfig.atr_sl_mult !== undefined ? currentConfig.atr_sl_mult : 1.2;
+    if (document.getElementById("cfgAtrActMult")) document.getElementById("cfgAtrActMult").value = currentConfig.atr_act_mult !== undefined ? currentConfig.atr_act_mult : 1.5;
+    if (document.getElementById("cfgAtrCbMult")) document.getElementById("cfgAtrCbMult").value = currentConfig.atr_cb_mult !== undefined ? currentConfig.atr_cb_mult : 0.6;
+    if (document.getElementById("cfgAtrMaxHoldBars")) document.getElementById("cfgAtrMaxHoldBars").value = currentConfig.atr_max_hold_bars !== undefined ? currentConfig.atr_max_hold_bars : 120;
+    if (document.getElementById("chkAtrMlEnabled")) document.getElementById("chkAtrMlEnabled").checked = currentConfig.atr_ml_enabled !== undefined ? !!currentConfig.atr_ml_enabled : true;
+    if (document.getElementById("cfgAtrMlTopPct")) document.getElementById("cfgAtrMlTopPct").value = currentConfig.atr_ml_top_pct !== undefined ? currentConfig.atr_ml_top_pct : 30.0;
 
     // Common SL & Global Session Max Loss Guard
     document.getElementById("cfgEmergencySl").value = currentConfig.emergency_sl_pct || 0.0;
@@ -687,6 +733,23 @@ async function openSettings() {
     if (document.getElementById("cfgFvgMaxHoldBars")) document.getElementById("cfgFvgMaxHoldBars").value = currentConfig.fvg_max_hold_bars !== undefined ? currentConfig.fvg_max_hold_bars : 48;
     if (document.getElementById("chkFvgAllowSrInsideOpp")) document.getElementById("chkFvgAllowSrInsideOpp").checked = !!currentConfig.fvg_allow_sr_inside_opp;
     switchFvgCoinSource(fvgSrc);
+
+    // Sync dedicated ATR-Wide + ML form fields
+    const atrCm = (currentConfig.coin_mode && currentConfig.coin_mode !== "manual") ? currentConfig.coin_mode : (botMode === "atr_wide_ml" ? "manual" : "top_gainers");
+    if (document.getElementById("cfgAtrModeInterval")) document.getElementById("cfgAtrModeInterval").value = currentConfig.interval || "3m";
+    if (document.getElementById("cfgAtrModeVolLen")) document.getElementById("cfgAtrModeVolLen").value = currentConfig.vol_len || 200;
+    if (document.getElementById("cfgAtrModeVolMult")) document.getElementById("cfgAtrModeVolMult").value = currentConfig.vol_mult || 4.0;
+    if (document.getElementById("cfgAtrModeManualSymbols")) document.getElementById("cfgAtrModeManualSymbols").value = currentConfig.symbols || "ETHUSDT, SOLUSDT, ADAUSDT";
+    if (document.getElementById("cfgAtrModeMaxCoins")) document.getElementById("cfgAtrModeMaxCoins").value = currentConfig.max_active_coins || 3;
+    if (document.getElementById("cfgAtrModeRescanMin")) document.getElementById("cfgAtrModeRescanMin").value = currentConfig.scanner_rescan_min !== undefined ? currentConfig.scanner_rescan_min : 60;
+    if (document.getElementById("cfgAtrModeSlMult")) document.getElementById("cfgAtrModeSlMult").value = currentConfig.atr_sl_mult !== undefined ? currentConfig.atr_sl_mult : 1.2;
+    if (document.getElementById("cfgAtrModeActMult")) document.getElementById("cfgAtrModeActMult").value = currentConfig.atr_act_mult !== undefined ? currentConfig.atr_act_mult : 1.5;
+    if (document.getElementById("cfgAtrModeCbMult")) document.getElementById("cfgAtrModeCbMult").value = currentConfig.atr_cb_mult !== undefined ? currentConfig.atr_cb_mult : 0.6;
+    if (document.getElementById("cfgAtrModeMaxHold")) document.getElementById("cfgAtrModeMaxHold").value = currentConfig.atr_max_hold_bars !== undefined ? currentConfig.atr_max_hold_bars : 120;
+    if (document.getElementById("chkAtrModeMlEnabled")) document.getElementById("chkAtrModeMlEnabled").checked = currentConfig.atr_ml_enabled !== undefined ? !!currentConfig.atr_ml_enabled : true;
+    if (document.getElementById("cfgAtrModeMlTopPct")) document.getElementById("cfgAtrModeMlTopPct").value = currentConfig.atr_ml_top_pct !== undefined ? currentConfig.atr_ml_top_pct : 30.0;
+    if (typeof switchAtrModeCoinSource === "function") switchAtrModeCoinSource(atrCm);
+
     switchBotMode(botMode);
 
     // Arbitrage Settings (Default Champion: Cross-Pair Mixed-Quote Rolling OLS)
@@ -837,10 +900,11 @@ async function saveSettingsForm() {
 
   const isViewCustom = (view === "volstep_custom");
   const isViewFvg = (view === "fvg_er");
+  const isViewAtr = (view === "atr_wide_ml");
   const isViewArb = (view === "arbitrage");
   const execProfile = isViewCustom ? "custom" : "global";
   const finalCoinMode = document.getElementById("cfgCoinMode") ? document.getElementById("cfgCoinMode").value : "manual";
-  const botMode = isViewFvg ? "fvg_er_quant" : "classic_volstep";
+  const botMode = isViewFvg ? "fvg_er_quant" : (isViewAtr ? "atr_wide_ml" : "classic_volstep");
   const isFvgEr = isViewFvg;
 
   const fullTradePayload = {
@@ -852,21 +916,33 @@ async function saveSettingsForm() {
     demo_api_secret: currentConfig.demo_api_secret || "",
     live_api_key: currentConfig.live_api_key || "",
     live_api_secret: currentConfig.live_api_secret || "",
-    trail_strategy: isFvgEr ? "fvg_er_quant" : trailStrategy,
+    trail_strategy: isFvgEr ? "fvg_er_quant" : (isViewAtr ? "atr_wide" : trailStrategy),
     trail_mode_type: trailModeType,
-    coin_mode: isFvgEr ? (document.getElementById("cfgFvgCoinSource")?.value || "top_gainers_losers") : finalCoinMode,
-    max_active_coins: parseInt(document.getElementById("cfgMaxActiveCoins")?.value, 10) || 2,
+    coin_mode: isFvgEr
+      ? (document.getElementById("cfgFvgCoinSource")?.value || "top_gainers_losers")
+      : (isViewAtr ? (document.getElementById("cfgAtrModeCoinMode")?.value || "top_gainers") : finalCoinMode),
+    max_active_coins: parseInt(
+      (isViewAtr ? document.getElementById("cfgAtrModeMaxCoins")?.value : document.getElementById("cfgMaxActiveCoins")?.value),
+      10
+    ) || (isViewAtr ? 3 : 2),
     scanner_rescan_min: (() => {
-      const v = parseFloat(document.getElementById("cfgScannerRescanMin")?.value);
-      return Number.isNaN(v) ? 10 : Math.max(0, v);
+      const rawV = isViewAtr ? document.getElementById("cfgAtrModeRescanMin")?.value : document.getElementById("cfgScannerRescanMin")?.value;
+      const v = parseFloat(rawV);
+      return Number.isNaN(v) ? (isViewAtr ? 60 : 10) : Math.max(0, v);
     })(),
-    symbols: symbolsVal,
-    interval: isFvgEr ? (document.getElementById("cfgFvgInterval")?.value || "5m") : document.getElementById("cfgInterval").value,
-    ind_type: isFvgEr ? "adaptive_er" : (document.getElementById("cfgIndType") ? document.getElementById("cfgIndType").value : "anchor_stdev"),
-    line_mode: isFvgEr ? "Anchor" : (document.getElementById("cfgLineMode") ? document.getElementById("cfgLineMode").value : "Anchor"),
-    vol_type: isFvgEr ? "ER" : (document.getElementById("cfgVolType") ? document.getElementById("cfgVolType").value : "Stdev"),
-    vol_len: parseInt(document.getElementById("cfgVolLen").value, 10) || 200,
-    vol_mult: parseFloat(document.getElementById("cfgVolMult").value) || 4.0,
+    symbols: isViewAtr
+      ? (document.getElementById("cfgAtrModeManualSymbols")?.value.trim() || symbolsVal)
+      : symbolsVal,
+    interval: isFvgEr
+      ? (document.getElementById("cfgFvgInterval")?.value || "5m")
+      : (isViewAtr ? (document.getElementById("cfgAtrModeInterval")?.value || "3m") : document.getElementById("cfgInterval").value),
+    ind_type: isFvgEr
+      ? "adaptive_er"
+      : (isViewAtr ? "anchor_atr" : (document.getElementById("cfgIndType") ? document.getElementById("cfgIndType").value : "anchor_stdev")),
+    line_mode: isFvgEr || isViewAtr ? "Anchor" : (document.getElementById("cfgLineMode") ? document.getElementById("cfgLineMode").value : "Anchor"),
+    vol_type: isFvgEr ? "ER" : (isViewAtr ? "ATR" : (document.getElementById("cfgVolType") ? document.getElementById("cfgVolType").value : "Stdev")),
+    vol_len: parseInt((isViewAtr ? document.getElementById("cfgAtrModeVolLen")?.value : document.getElementById("cfgVolLen")?.value), 10) || 200,
+    vol_mult: parseFloat((isViewAtr ? document.getElementById("cfgAtrModeVolMult")?.value : document.getElementById("cfgVolMult")?.value)) || 4.0,
     er_tr_len: parseInt(isFvgEr ? document.getElementById("cfgFvgErTrLen")?.value : document.getElementById("cfgErTrLen")?.value, 10) || 100,
     er_base_mult: parseFloat(isFvgEr ? document.getElementById("cfgFvgErBaseMult")?.value : document.getElementById("cfgErBaseMult")?.value) || 1.0,
     er_len: parseInt(isFvgEr ? document.getElementById("cfgFvgErLen")?.value : document.getElementById("cfgErLen")?.value, 10) || 20,
@@ -922,6 +998,34 @@ async function saveSettingsForm() {
     sr_flip_cooldown_min: (() => {
       const v = parseFloat(document.getElementById("cfgSrFlipCooldownMin")?.value);
       return Number.isNaN(v) ? 3.0 : Math.max(0, v);
+    })(),
+    atr_sl_mult: (() => {
+      const el = isViewAtr ? document.getElementById("cfgAtrModeSlMult") : document.getElementById("cfgAtrSlMult");
+      const v = parseFloat(el?.value);
+      return Number.isNaN(v) ? 1.2 : Math.max(0, v);
+    })(),
+    atr_act_mult: (() => {
+      const el = isViewAtr ? document.getElementById("cfgAtrModeActMult") : document.getElementById("cfgAtrActMult");
+      const v = parseFloat(el?.value);
+      return Number.isNaN(v) ? 1.5 : Math.max(0, v);
+    })(),
+    atr_cb_mult: (() => {
+      const el = isViewAtr ? document.getElementById("cfgAtrModeCbMult") : document.getElementById("cfgAtrCbMult");
+      const v = parseFloat(el?.value);
+      return Number.isNaN(v) ? 0.6 : Math.max(0, v);
+    })(),
+    atr_max_hold_bars: (() => {
+      const el = isViewAtr ? document.getElementById("cfgAtrModeMaxHold") : document.getElementById("cfgAtrMaxHoldBars");
+      const v = parseInt(el?.value, 10);
+      return Number.isNaN(v) ? 120 : Math.max(0, v);
+    })(),
+    atr_ml_enabled: isViewAtr
+      ? (document.getElementById("chkAtrModeMlEnabled") ? document.getElementById("chkAtrModeMlEnabled").checked : true)
+      : (document.getElementById("chkAtrMlEnabled") ? document.getElementById("chkAtrMlEnabled").checked : true),
+    atr_ml_top_pct: (() => {
+      const el = isViewAtr ? document.getElementById("cfgAtrModeMlTopPct") : document.getElementById("cfgAtrMlTopPct");
+      const v = parseFloat(el?.value);
+      return Number.isNaN(v) ? 30.0 : Math.min(95, Math.max(5, v));
     })(),
     emergency_sl_pct: parseFloat(document.getElementById("cfgEmergencySl").value) || 0.0,
     max_session_loss_usd: (() => {

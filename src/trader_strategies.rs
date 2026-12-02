@@ -112,6 +112,12 @@ pub struct StratCfg {
     pub fvg_allow_sr_inside_opp: bool,
     pub fvg_exit_mode: String,
     pub fvg_max_hold_bars: usize,
+    pub atr_sl_mult: f64,
+    pub atr_act_mult: f64,
+    pub atr_cb_mult: f64,
+    pub atr_max_hold_bars: usize,
+    pub atr_ml_enabled: bool,
+    pub atr_ml_top_pct: f64,
 }
 
 #[derive(Clone, Debug)]
@@ -184,6 +190,7 @@ pub struct Leg {
     pub fvg_trigger_top: Option<f64>,
     pub fvg_entry_signal: String,
     pub opened_bar: usize,
+    pub atr_vv: f64,
 }
 
 impl Leg {
@@ -255,6 +262,7 @@ impl Leg {
             fvg_trigger_top: None,
             fvg_entry_signal: String::new(),
             opened_bar: 0,
+            atr_vv: 0.0,
         }
     }
 
@@ -495,6 +503,7 @@ pub fn trail_level(cfg: &StratCfg, leg: &Leg) -> Option<f64> {
         }
         s if is_aq_strategy(s) => leg.aq_floor_px.or(leg.aq_sl_px),
         "follow_sr" => leg.runner_sl_price,
+        "atr_wide" => leg.runner_sl_price.or(leg.sl_price),
         "sr_flip" | "fvg_er_quant" => None,
         "classic" => Some(leg.peak * (1.0 - (leg.side as f64) * (leg.cb_price_pct / 100.0))),
         _ => {
@@ -553,6 +562,40 @@ pub fn init_auto_quant_leg(
     let act_raw = leg.entry * (1.0 + (leg.side as f64) * (qa.gate_pct / 100.0));
     leg.act_price = Some(quantize_f64(act_raw, &info.tick, RoundingStrategy::MidpointNearestEven));
     leg.trail_mode = "soft".into();
+}
+
+pub fn init_atr_wide_leg(
+    cfg: &StratCfg,
+    info: &SymbolInfo,
+    eng: &VolStepEngine,
+    leg: &mut Leg,
+) {
+    let step_vv = eng
+        .confirmed_vol_value
+        .or(eng.live_vol_value)
+        .filter(|&v| v > 0.0 && v.is_finite())
+        .unwrap_or(leg.entry * 0.008);
+    leg.atr_vv = step_vv;
+    leg.runner_sl_price = None;
+    leg.trail_active = false;
+    leg.cb_price_pct = 0.0;
+    leg.trail_mode = "soft".into();
+
+    if cfg.atr_sl_mult > 0.0 {
+        let sl_raw = (leg.entry - (leg.side as f64) * cfg.atr_sl_mult * step_vv).max(leg.entry * 0.05);
+        let q_sl = quantize_f64(sl_raw, &info.tick, RoundingStrategy::MidpointNearestEven);
+        leg.sl_price = Some(match leg.sl_price {
+            Some(prev) => if leg.side == 1 { prev.max(q_sl) } else { prev.min(q_sl) },
+            None => q_sl,
+        });
+    }
+    if cfg.atr_act_mult > 0.0 {
+        let act_raw = leg.entry + (leg.side as f64) * cfg.atr_act_mult * step_vv;
+        let q_act = quantize_f64(act_raw, &info.tick, RoundingStrategy::MidpointNearestEven);
+        leg.act_price = Some(q_act);
+    } else {
+        leg.act_price = None;
+    }
 }
 
 pub fn eval_auto_quant_leg(
@@ -1462,6 +1505,59 @@ pub fn eval_trail_tick(
                     }
                 }
             }
+            "atr_wide" => {
+                if cfg.atr_max_hold_bars > 0
+                    && eng.closed_bars_count.saturating_sub(leg.opened_bar) >= cfg.atr_max_hold_bars
+                {
+                    leg.closing = true;
+                    leg.trail_lock_price = Some(price);
+                    close_cmds.push(CloseCmd {
+                        ps: leg.ps.clone(),
+                        why: "max_hold".into(),
+                        lock_price: Some(price),
+                    });
+                    continue;
+                }
+                if let Some(act_px) = leg.act_price {
+                    if !leg.trail_active
+                        && ((leg.side == 1 && leg.peak >= act_px)
+                            || (leg.side == -1 && leg.peak <= act_px))
+                    {
+                        leg.trail_active = true;
+                        logs.push(LogLine {
+                            msg: format!(
+                                "📈 {} {} ATR-WIDE TRAIL AKTIF @ peak {} (Cb {:.2}x Step)",
+                                sym,
+                                tag,
+                                fmt_price(decimals, Some(leg.peak)),
+                                cfg.atr_cb_mult
+                            ),
+                            style: "bright_green",
+                            level: "info",
+                        });
+                    }
+                }
+                if leg.trail_active && cfg.atr_cb_mult > 0.0 && leg.atr_vv > 0.0 {
+                    let raw_stop = leg.peak - (leg.side as f64) * cfg.atr_cb_mult * leg.atr_vv;
+                    let q_stop = quantize_f64(raw_stop, &info.tick, RoundingStrategy::MidpointNearestEven);
+                    if leg.runner_sl_price.is_none_or(|prev| {
+                        (leg.side == 1 && q_stop > prev) || (leg.side == -1 && q_stop < prev)
+                    }) {
+                        leg.runner_sl_price = Some(q_stop);
+                    }
+                    if let Some(rsl) = leg.runner_sl_price {
+                        if (leg.side == 1 && price <= rsl) || (leg.side == -1 && price >= rsl) {
+                            leg.closing = true;
+                            leg.trail_lock_price = Some(rsl);
+                            close_cmds.push(CloseCmd {
+                                ps: leg.ps.clone(),
+                                why: "atr_wide_trail".into(),
+                                lock_price: Some(rsl),
+                            });
+                        }
+                    }
+                }
+            }
             "sr_flip" | "fvg_er_quant" => {}
             _ => {
                 if leg.trail_algo.is_some() {
@@ -1530,6 +1626,7 @@ pub fn format_close_reason(cfg: &StratCfg, leg: &Leg, why: &str, suffix: &str, f
         ),
         "fvg_mitigated" => format!("FVG Cut (Mitigated){}", suffix),
         "fvg_opp_tp" => format!("FVG Opp TP{}", suffix),
+        "atr_wide_trail" => format!("ATR-Wide Trail{}", suffix),
         "max_hold" => format!("Max Hold Exit{}", suffix),
         "aq_floor" => format!("AQ Floor{}", suffix),
         "aq_flow" => format!("AQ Flow Exit{}", suffix),
@@ -1609,6 +1706,12 @@ mod tests {
             fvg_allow_sr_inside_opp: false,
             fvg_exit_mode: "sr_reverse".into(),
             fvg_max_hold_bars: 48,
+            atr_sl_mult: 1.2,
+            atr_act_mult: 1.5,
+            atr_cb_mult: 0.6,
+            atr_max_hold_bars: 120,
+            atr_ml_enabled: true,
+            atr_ml_top_pct: 30.0,
         }
     }
 
@@ -1655,5 +1758,55 @@ mod tests {
         eval_trail_tick("BTCUSDT", &cfg, &info, &mut eng, &mut legs, 100.0, None, None, &mut logs, &mut closes, &mut tps);
         assert_eq!(closes.len(), 1);
         assert_eq!(closes[0].why, "StepTrail T2");
+    }
+
+    #[test]
+    fn test_atr_wide_sl_trail_and_max_hold() {
+        let mut cfg = dummy_strat_cfg();
+        cfg.trail_strategy = "atr_wide".into();
+        let info = SymbolInfo {
+            tick: "0.01".into(),
+            step: "0.001".into(),
+            min_qty: 0.001,
+            min_notional: 5.0,
+        };
+        let mut eng = VolStepEngine::new("BTCUSDT", "Anchor", "ATR", 200, 4.0, "3m", 100, 1.0, 20, 0.6);
+        eng.confirmed_vol_value = Some(2.0); // step band = 2.0
+        eng.closed_bars_count = 300;
+
+        let mut leg = Leg::new("BOTH".into(), 1, 100.0, 1.0, 5.0, 1);
+        leg.opened_bar = 300;
+        init_atr_wide_leg(&cfg, &info, &eng, &mut leg);
+        assert_eq!(leg.sl_price, Some(97.60)); // 100 - 1.2 * 2.0
+        assert_eq!(leg.act_price, Some(103.00)); // 100 + 1.5 * 2.0
+
+        let mut legs = std::collections::HashMap::new();
+        legs.insert("BOTH".into(), leg);
+        let mut logs = Vec::new();
+        let mut closes = Vec::new();
+        let mut tps = Vec::new();
+
+        // Peak at 104.0 arms trail and sets runner_sl = 104.0 - 0.6 * 2.0 = 102.80
+        eval_trail_tick("BTCUSDT", &cfg, &info, &mut eng, &mut legs, 104.0, None, None, &mut logs, &mut closes, &mut tps);
+        assert!(legs["BOTH"].trail_active);
+        assert_eq!(legs["BOTH"].runner_sl_price, Some(102.80));
+        assert!(closes.is_empty());
+
+        // Callback to 102.70 triggers atr_wide_trail
+        eval_trail_tick("BTCUSDT", &cfg, &info, &mut eng, &mut legs, 102.70, None, None, &mut logs, &mut closes, &mut tps);
+        assert_eq!(closes.len(), 1);
+        assert_eq!(closes[0].why, "atr_wide_trail");
+
+        // MaxHold triggers after 120 bars
+        let mut leg2 = Leg::new("BOTH".into(), 1, 100.0, 1.0, 5.0, 2);
+        leg2.opened_bar = 300;
+        init_atr_wide_leg(&cfg, &info, &eng, &mut leg2);
+        legs.clear();
+        legs.insert("BOTH".into(), leg2);
+        closes.clear();
+        eng.closed_bars_count = 420;
+        eval_trail_tick("BTCUSDT", &cfg, &info, &mut eng, &mut legs, 100.5, None, None, &mut logs, &mut closes, &mut tps);
+        assert_eq!(closes.len(), 1);
+        assert_eq!(closes[0].why, "max_hold");
     }
 }

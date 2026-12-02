@@ -110,6 +110,26 @@
               <div class="mode-card-title">Arbitrage</div>
               <div class="mode-card-meta" id="hubMetaArbitrage">Memuat...</div>
             </button>
+
+            <!-- KARTU 5: VOLSTEP ATR-WIDE + ML RIDGE -->
+            <button type="button" class="mode-hub-card mode-hub-card-wide" id="modeCardAtrWide" data-mode="atr_wide_ml" onclick="inspectSettingsMode('atr_wide_ml')">
+              <span class="mode-card-badge" id="hubBadgeAtrWide" style="display: none;">AKTIF</span>
+              <div class="mode-card-icon" aria-hidden="true">
+                <svg width="40" height="40" viewBox="0 0 16 16" shape-rendering="crispEdges">
+                  <rect width="16" height="16" fill="#250c4a"/>
+                  <rect x="2" y="10" width="2" height="4" fill="#38bdf8"/>
+                  <rect x="5" y="7" width="2" height="7" fill="#38bdf8"/>
+                  <rect x="8" y="5" width="2" height="9" fill="#4ade80"/>
+                  <rect x="11" y="2" width="3" height="12" fill="#4ade80"/>
+                  <rect x="2" y="4" width="4" height="2" fill="#ffd15c"/>
+                  <rect x="3" y="3" width="2" height="4" fill="#ffd15c"/>
+                </svg>
+              </div>
+              <div class="mode-card-text">
+                <div class="mode-card-title">ATR-Wide + ML</div>
+                <div class="mode-card-meta" id="hubMetaAtrWide">Memuat...</div>
+              </div>
+            </button>
           </div>
         </div><!-- /#settingsHubView -->
 
@@ -179,6 +199,7 @@
         {% include 'partials/settings_arbitrage.html' %}
         <div id="tradeModeMainWrap">
         {% include 'partials/settings_fvg_er.html' %}
+        {% include 'partials/settings_atr_wide.html' %}
         <div id="legacyVolStepSection">
         <!-- INSTRUMEN & TIMEFRAME -->
         <div class="form-section">
@@ -368,6 +389,7 @@
               <option value="auto_quant_v2">Auto Quant v2 (Non-EMA + Flow)</option>
               <option value="follow_sr">Follow Step SR (1-Step SL)</option>
               <option value="sr_flip">Pure S/R Hold &amp; Flip</option>
+              <option value="atr_wide">ATR-Wide (1.2/1.5/0.6 + ML Top-30%)</option>
               <option value="single_roi">Single Net ROI Trail (% Margin)</option>
             </select>
           </div>
@@ -601,6 +623,61 @@
                   <button type="button" class="help-tip-btn" data-tip="Tutup profit -> cooldown. Tutup loss -> langsung entry sinyal S/R berikutnya. Isi 0 untuk skip hanya pada bar flip penutup profit." aria-label="Tips Cooldown Profit" aria-expanded="false" aria-controls="helpTipPopover">?</button>
                 </div>
                 <input type="number" id="cfgSrFlipCooldownMin" class="form-input" step="0.5" min="0" max="120" value="3">
+              </div>
+            </div>
+          </div>
+
+          <!-- DYNAMIC FORM 8: ATR-WIDE + ML RIDGE -->
+          <div id="secAtrWideSettings" class="dynamic-strat-sec" style="display: none;">
+            <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
+              <button type="button" class="btn btn-outline btn-xs" onclick="applyAtrWidePreset('ml_3m_hourly')">Preset 3m ML (Top-3 / 1j)</button>
+              <button type="button" class="btn btn-outline btn-xs" onclick="applyAtrWidePreset('noml_5m_daily')">Preset 5m No-ML (Top-5 / 24j)</button>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <div class="label-tip-row">
+                  <label for="cfgAtrSlMult">SL Awal (x VolStep)</label>
+                  <button type="button" class="help-tip-btn" data-tip="Stop Loss awal berbasis kelipatan band VolStep (4.0 ATR). Default riset terbaik: 1.2x." aria-label="Tips SL ATR-Wide" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+                </div>
+                <input type="number" id="cfgAtrSlMult" class="form-input" step="0.1" min="0.2" max="10" value="1.2">
+              </div>
+              <div class="form-group">
+                <div class="label-tip-row">
+                  <label for="cfgAtrActMult">Aktivasi Trail (x VolStep)</label>
+                  <button type="button" class="help-tip-btn" data-tip="Jarak profit minimal (x VolStep) sebelum trailing aktif. Default riset: 1.5x." aria-label="Tips Aktivasi ATR-Wide" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+                </div>
+                <input type="number" id="cfgAtrActMult" class="form-input" step="0.1" min="0.2" max="20" value="1.5">
+              </div>
+            </div>
+            <div class="form-row" style="margin-top: 8px;">
+              <div class="form-group">
+                <div class="label-tip-row">
+                  <label for="cfgAtrCbMult">Callback Trail (x VolStep)</label>
+                  <button type="button" class="help-tip-btn" data-tip="Jarak mundur dari puncak (x VolStep) untuk mengunci exit trailing. Default riset: 0.6x." aria-label="Tips Callback ATR-Wide" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+                </div>
+                <input type="number" id="cfgAtrCbMult" class="form-input" step="0.1" min="0.1" max="10" value="0.6">
+              </div>
+              <div class="form-group">
+                <div class="label-tip-row">
+                  <label for="cfgAtrMaxHoldBars">Max Hold (Bar)</label>
+                  <button type="button" class="help-tip-btn" data-tip="Tutup paksa posisi setelah N candle jika belum kena SL/Trailing (120 bar @ 3m = 6 jam, 0 = off)." aria-label="Tips Max Hold" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+                </div>
+                <input type="number" id="cfgAtrMaxHoldBars" class="form-input" step="6" min="0" max="5000" value="120">
+              </div>
+            </div>
+            <div class="form-row" style="margin-top: 8px; align-items: end;">
+              <div class="form-group">
+                <label style="display: flex; align-items: center; gap: 8px; font-size: 12px; cursor: pointer;">
+                  <input type="checkbox" id="chkAtrMlEnabled" checked style="width: 15px; height: 15px; accent-color: var(--color-cyan);">
+                  <span>Filter ML Ridge (18 Fitur)</span>
+                </label>
+              </div>
+              <div class="form-group">
+                <div class="label-tip-row">
+                  <label for="cfgAtrMlTopPct">Seleksi Top (%)</label>
+                  <button type="button" class="help-tip-btn" data-tip="Hanya entry sinyal S/R yang masuk top N% skor Ridge terbaik (default 30%)." aria-label="Tips Top Persen ML" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+                </div>
+                <input type="number" id="cfgAtrMlTopPct" class="form-input" step="5" min="5" max="95" value="30">
               </div>
             </div>
           </div>

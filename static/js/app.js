@@ -219,6 +219,10 @@ window.switchCoinTpRunnerBasis = switchCoinTpRunnerBasis;
 window.saveCoinEditor = saveCoinEditor;
 
 window.switchTradeView = switchTradeView;
+window.applyAtrWidePreset = applyAtrWidePreset;
+window.applyAtrModePreset = applyAtrModePreset;
+window.markAtrModeCustom = markAtrModeCustom;
+window.switchAtrModeCoinSource = switchAtrModeCoinSource;
 window.renderCoinLeaderboard = renderCoinLeaderboard;
 window.switchBotMode = switchBotMode;
 window.applyFvgPreset = applyFvgPreset;

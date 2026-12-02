@@ -28,33 +28,117 @@ const FVG_PRESETS_JS = {
   }
 };
 
+const ATR_MODE_PRESETS_JS = {
+  ml_3m_hourly: {
+    interval: "3m", vol_len: 200, vol_mult: 4.0, coin_mode: "top_gainers",
+    max_active_coins: 3, scanner_rescan_min: 60,
+    atr_sl_mult: 1.2, atr_act_mult: 1.5, atr_cb_mult: 0.6, atr_max_hold_bars: 120,
+    atr_ml_enabled: true, atr_ml_top_pct: 30,
+    desc: "Juara #1 riset: 3m Anchor ATR (200/4.0) + ML Ridge Top-30% + Hourly Top-3 Gainer (Ret/DD 4.02x @ 5 bp)."
+  },
+  noml_5m_daily: {
+    interval: "5m", vol_len: 200, vol_mult: 4.0, coin_mode: "top_gainers",
+    max_active_coins: 5, scanner_rescan_min: 1440,
+    atr_sl_mult: 1.2, atr_act_mult: 1.5, atr_cb_mult: 0.6, atr_max_hold_bars: 72,
+    atr_ml_enabled: false, atr_ml_top_pct: 30,
+    desc: "Juara #2 tanpa ML: 5m Anchor ATR (200/4.0) + Daily Top-5 Gainer rotasi 24j (Ret/DD 2.62x @ 5 bp)."
+  },
+  ml_3m_tight: {
+    interval: "3m", vol_len: 200, vol_mult: 4.0, coin_mode: "top_gainers",
+    max_active_coins: 3, scanner_rescan_min: 60,
+    atr_sl_mult: 1.2, atr_act_mult: 1.5, atr_cb_mult: 0.6, atr_max_hold_bars: 120,
+    atr_ml_enabled: true, atr_ml_top_pct: 15,
+    desc: "Seleksi ketat Top-15% ML pada 3m Hourly Top-3 Gainer untuk menahan biaya taker penuh."
+  }
+};
+
+function switchAtrModeCoinSource(src) {
+  const s = (src || "top_gainers").toLowerCase();
+  const sel = document.getElementById("cfgAtrModeCoinMode");
+  if (sel) sel.value = s;
+  const isMan = (s === "manual");
+  const secMan = document.getElementById("secAtrModeManualCoins");
+  const secScan = document.getElementById("secAtrModeScannerInputs");
+  if (secMan) secMan.style.display = isMan ? "" : "none";
+  if (secScan) secScan.style.display = isMan ? "none" : "";
+}
+
+function applyAtrModePreset(key) {
+  const k = (key || "ml_3m_hourly").toLowerCase();
+  const sel = document.getElementById("cfgAtrModePreset");
+  if (sel) sel.value = k;
+  const p = ATR_MODE_PRESETS_JS[k];
+  if (!p) {
+    if (typeof setHelpTip === "function") {
+      setHelpTip("tipAtrModePreset", "Mode Custom: atur manual timeframe, ATR, scanner, exit & ML Ridge.");
+    }
+    return;
+  }
+  if (document.getElementById("cfgAtrModeInterval")) document.getElementById("cfgAtrModeInterval").value = p.interval;
+  if (document.getElementById("cfgAtrModeVolLen")) document.getElementById("cfgAtrModeVolLen").value = p.vol_len;
+  if (document.getElementById("cfgAtrModeVolMult")) document.getElementById("cfgAtrModeVolMult").value = p.vol_mult;
+  switchAtrModeCoinSource(p.coin_mode);
+  if (document.getElementById("cfgAtrModeMaxCoins")) document.getElementById("cfgAtrModeMaxCoins").value = p.max_active_coins;
+  if (document.getElementById("cfgAtrModeRescanMin")) document.getElementById("cfgAtrModeRescanMin").value = p.scanner_rescan_min;
+  if (document.getElementById("cfgAtrModeSlMult")) document.getElementById("cfgAtrModeSlMult").value = p.atr_sl_mult;
+  if (document.getElementById("cfgAtrModeActMult")) document.getElementById("cfgAtrModeActMult").value = p.atr_act_mult;
+  if (document.getElementById("cfgAtrModeCbMult")) document.getElementById("cfgAtrModeCbMult").value = p.atr_cb_mult;
+  if (document.getElementById("cfgAtrModeMaxHold")) document.getElementById("cfgAtrModeMaxHold").value = p.atr_max_hold_bars;
+  if (document.getElementById("chkAtrModeMlEnabled")) document.getElementById("chkAtrModeMlEnabled").checked = !!p.atr_ml_enabled;
+  if (document.getElementById("cfgAtrModeMlTopPct")) document.getElementById("cfgAtrModeMlTopPct").value = p.atr_ml_top_pct;
+  if (typeof setHelpTip === "function") {
+    setHelpTip("tipAtrModePreset", p.desc);
+  }
+}
+
+function markAtrModeCustom() {
+  const sel = document.getElementById("cfgAtrModePreset");
+  if (sel && sel.value !== "custom") {
+    sel.value = "custom";
+    if (typeof setHelpTip === "function") {
+      setHelpTip("tipAtrModePreset", "Mode Custom: atur manual timeframe, ATR, scanner, exit & ML Ridge.");
+    }
+  }
+}
+
 function switchBotMode(mode) {
-  const m = (mode === "fvg_er_quant") ? "fvg_er_quant" : "classic_volstep";
+  const raw = (mode || "classic_volstep").toLowerCase();
+  const m = (raw === "fvg_er_quant" || raw === "atr_wide_ml") ? raw : "classic_volstep";
   const sel = document.getElementById("cfgBotMode");
   if (sel) sel.value = m;
   const isFvg = (m === "fvg_er_quant");
+  const isAtr = (m === "atr_wide_ml");
+  const isClassic = (m === "classic_volstep");
 
   const legacyProfileWrap = document.getElementById("legacyProfileTabsWrap");
   const legacyVolSec = document.getElementById("legacyVolStepSection");
   const legacyTrailWrap = document.getElementById("secLegacyTrailingWrap");
   const legacyLiveCut = document.getElementById("secLiveSrCutLoss");
   const fvgSec = document.getElementById("fvgErQuantSection");
+  const atrSec = document.getElementById("atrWideModeSection");
+  const secScanner = document.getElementById("secScannerSettings");
   const desc = document.getElementById("botModeDesc");
 
-  if (legacyProfileWrap) legacyProfileWrap.style.display = isFvg ? "none" : "";
-  if (legacyVolSec) legacyVolSec.style.display = isFvg ? "none" : "";
-  if (legacyTrailWrap) legacyTrailWrap.style.display = isFvg ? "none" : "";
-  if (legacyLiveCut) legacyLiveCut.style.display = isFvg ? "none" : "";
+  if (legacyProfileWrap) legacyProfileWrap.style.display = isClassic ? "" : "none";
+  if (legacyVolSec) legacyVolSec.style.display = isClassic ? "" : "none";
+  if (legacyTrailWrap) legacyTrailWrap.style.display = isClassic ? "" : "none";
+  if (legacyLiveCut) legacyLiveCut.style.display = isClassic ? "" : "none";
   if (fvgSec) fvgSec.style.display = isFvg ? "" : "none";
+  if (atrSec) atrSec.style.display = isAtr ? "" : "none";
+  if (secScanner && isAtr) secScanner.style.display = "none";
 
   if (desc) {
     desc.textContent = isFvg
       ? "Mode FVG+ER Quant: menyaring 4-tahap (Vol/Chg, Step%, Chop, Rezim 3-Poin) + Tier A+/A & Exit Panduan."
-      : "Mode Classic mempertahankan seluruh strategi & kustomisasi per-koin. Pilih FVG + Adaptive ER untuk Screener 4-Tahap & Strategi Exit Panduan.";
+      : (isAtr
+          ? "Mode ATR-Wide + ML: VolStep Anchor ATR (200/4.0), SL/Trail kelipatan ATR, & filter Ridge ML 18 fitur."
+          : "Mode Classic mempertahankan seluruh strategi & kustomisasi per-koin. Pilih FVG + Adaptive ER atau ATR-Wide + ML untuk mode khusus.");
   }
 
   if (isFvg) {
     switchFvgCoinSource(document.getElementById("cfgFvgCoinSource")?.value || "top_gainers_losers");
+  } else if (isAtr) {
+    switchAtrModeCoinSource(document.getElementById("cfgAtrModeCoinMode")?.value || "top_gainers");
   } else {
     switchCoinMode(document.getElementById("cfgCoinMode")?.value || "manual");
   }

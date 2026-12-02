@@ -1119,6 +1119,23 @@
   box-shadow: var(--pixel-shadow);
 }
 
+.mode-hub-card.mode-hub-card-wide {
+  grid-column: 1 / -1;
+  min-height: 108px;
+  flex-direction: row;
+  justify-content: flex-start;
+  text-align: left;
+  gap: 14px;
+  padding: 14px 16px;
+}
+
+.mode-hub-card-wide .mode-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
 .mode-card-badge {
   position: absolute;
   top: 8px;

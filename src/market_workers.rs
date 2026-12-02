@@ -491,6 +491,8 @@ pub async fn websocket_worker(ctx: Arc<RwLock<BotContext>>, registry: SharedMark
                                         let raw_c = k.get("c").and_then(|v| v.as_str()).unwrap_or("0");
                                         let close_p = raw_c.parse::<f64>().unwrap_or(0.0);
                                         let qvol = val_f64(k.get("q"));
+                                        let base_v = val_f64(k.get("v"));
+                                        let tb_base_v = val_f64(k.get("V"));
                                         let is_closed = k.get("x").and_then(|v| v.as_bool()).unwrap_or(false);
 
                                         if is_closed {
@@ -508,6 +510,9 @@ pub async fn websocket_worker(ctx: Arc<RwLock<BotContext>>, registry: SharedMark
                                                     Some(sym_iv_ms),
                                                     qvol,
                                                 );
+                                                if eng.last_closed_open_time != before_ot && base_v > 0.0 {
+                                                    eng.patch_last_closed_ml_flow(base_v, tb_base_v);
+                                                }
                                                 (eng.last_closed_open_time != before_ot, eng.step_triggered, eng.step_direction)
                                             };
                                             if changed {

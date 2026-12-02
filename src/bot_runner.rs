@@ -22,7 +22,8 @@ use crate::market_workers::{
     fetch_warmup_klines, funding_fee_worker, open_interest_worker, setup_symbol, sync_server_time,
     trade_loop, websocket_worker, MarketSlot, SharedMarketRegistry,
 };
-use crate::state::{dstr, quantize, BotContext, DEMO_REST_URL, LIVE_REST_URL};
+use crate::ml_quant::{parse_klines_to_ml_bars, train_atr_ml_from_histories, MlBar};
+use crate::state::{dstr, now_ms, quantize, BotContext, DEMO_REST_URL, LIVE_REST_URL};
 use crate::trader_engine::SymbolTrader;
 use crate::trader_strategies::{is_aq_strategy, StratCfg, HEDGE_MAX_MARGIN_PCT};
 use crate::volstep_engine::{initialize_engine_from_klines, VolStepEngine};
@@ -98,7 +99,7 @@ fn resolve_ind(ind_type: &str, def_lm: &str, def_vt: &str) -> (String, String) {
     }
 }
 
-fn build_global_strat_cfg(cfg: &BotConfig, is_live: bool, is_fvg_er: bool, coin_mode: &str) -> StratCfg {
+fn build_global_strat_cfg(cfg: &BotConfig, is_live: bool, is_fvg_er: bool, is_atr_wide_mode: bool, coin_mode: &str) -> StratCfg {
     let base_url = if is_live { LIVE_REST_URL } else { DEMO_REST_URL };
     let hedge = cfg.pos_mode.eq_ignore_ascii_case("hedge");
     let leverage_mode = if cfg.leverage_mode.eq_ignore_ascii_case("auto_max") {
@@ -113,12 +114,14 @@ fn build_global_strat_cfg(cfg: &BotConfig, is_live: bool, is_fvg_er: bool, coin_
 
     let raw_strat = if is_fvg_er {
         "fvg_er_quant"
+    } else if is_atr_wide_mode {
+        "atr_wide"
     } else {
         cfg.trail_strategy.trim()
     };
     let trail_strategy = match raw_strat.to_ascii_lowercase().as_str() {
         "classic" | "single" | "stepped" | "hybrid" | "tp_runner" | "auto_quant"
-        | "auto_quant_v2" | "follow_sr" | "sr_flip" | "fvg_er_quant" => {
+        | "auto_quant_v2" | "follow_sr" | "sr_flip" | "fvg_er_quant" | "atr_wide" => {
             raw_strat.to_ascii_lowercase()
         }
         _ => "classic".into(),
@@ -227,6 +230,12 @@ fn build_global_strat_cfg(cfg: &BotConfig, is_live: bool, is_fvg_er: bool, coin_
         fvg_allow_sr_inside_opp: cfg.fvg_allow_sr_inside_opp,
         fvg_exit_mode: cfg.fvg_exit_mode.clone(),
         fvg_max_hold_bars: cfg.fvg_max_hold_bars,
+        atr_sl_mult: cfg.atr_sl_mult.clamp(0.0, 10.0),
+        atr_act_mult: cfg.atr_act_mult.clamp(0.0, 20.0),
+        atr_cb_mult: cfg.atr_cb_mult.clamp(0.0, 10.0),
+        atr_max_hold_bars: cfg.atr_max_hold_bars.min(5000),
+        atr_ml_enabled: cfg.atr_ml_enabled,
+        atr_ml_top_pct: cfg.atr_ml_top_pct.clamp(5.0, 95.0),
     }
 }
 
@@ -261,11 +270,17 @@ fn apply_coin_override_strat(
         if matches!(
             low.as_str(),
             "classic" | "single" | "stepped" | "hybrid" | "tp_runner" | "auto_quant"
-            | "auto_quant_v2" | "follow_sr" | "sr_flip" | "fvg_er_quant"
+            | "auto_quant_v2" | "follow_sr" | "sr_flip" | "fvg_er_quant" | "atr_wide"
         ) {
             s.trail_strategy = low;
         }
     }
+    if let Some(v) = ov_f64(ov, "atr_sl_mult") { s.atr_sl_mult = v.clamp(0.0, 10.0); }
+    if let Some(v) = ov_f64(ov, "atr_act_mult") { s.atr_act_mult = v.clamp(0.0, 20.0); }
+    if let Some(v) = ov_f64(ov, "atr_cb_mult") { s.atr_cb_mult = v.clamp(0.0, 10.0); }
+    if let Some(v) = ov_usize(ov, "atr_max_hold_bars") { s.atr_max_hold_bars = v.min(5000); }
+    if let Some(v) = ov_bool(ov, "atr_ml_enabled") { s.atr_ml_enabled = v; }
+    if let Some(v) = ov_f64(ov, "atr_ml_top_pct") { s.atr_ml_top_pct = v.clamp(5.0, 95.0); }
     if let Some(sm) = ov_str(ov, "sr_shift_mode") {
         if sm.eq_ignore_ascii_case("prior") || sm.eq_ignore_ascii_case("current") {
             s.sr_shift_mode = sm.to_ascii_lowercase();
@@ -795,6 +810,7 @@ impl BotRunner {
         }
 
         let is_fvg_er = cfg.bot_mode.trim().eq_ignore_ascii_case("fvg_er_quant");
+        let is_atr_wide_mode = cfg.bot_mode.trim().eq_ignore_ascii_case("atr_wide_ml");
         let custom_active_symbols: Vec<String> = cfg
             .coin_overrides
             .iter()
@@ -818,7 +834,7 @@ impl BotRunner {
                 "global".into()
             }
         };
-        let use_custom_profile = !is_fvg_er && exec_profile == "custom";
+        let use_custom_profile = !is_fvg_er && !is_atr_wide_mode && exec_profile == "custom";
 
         let mut coin_mode = if is_fvg_er {
             cfg.fvg_coin_source.trim().to_ascii_lowercase()
@@ -928,7 +944,12 @@ impl BotRunner {
                     "cyan",
                     "info",
                 );
-                let scanned = scan_top_symbols(&self.http, &coin_mode, 10).await;
+                let scan_lim = if is_atr_wide_mode && max_active_coins > 0 {
+                    max_active_coins.clamp(1, 20)
+                } else {
+                    10
+                };
+                let scanned = scan_top_symbols(&self.http, &coin_mode, scan_lim).await;
                 if !scanned.is_empty() {
                     symbols = scanned;
                     self.ctx.write().await.add_log(
@@ -978,6 +999,8 @@ impl BotRunner {
         let interval = cfg.interval.trim().to_ascii_lowercase();
         let (line_mode, vol_type) = if is_fvg_er {
             ("Anchor".into(), "ER".into())
+        } else if is_atr_wide_mode {
+            ("Anchor".into(), "ATR".into())
         } else {
             resolve_ind(&cfg.ind_type, &cfg.line_mode, &cfg.vol_type)
         };
@@ -994,7 +1017,7 @@ impl BotRunner {
             );
         }
 
-        let mut global_strat = build_global_strat_cfg(&cfg, is_live, is_fvg_er, &coin_mode);
+        let mut global_strat = build_global_strat_cfg(&cfg, is_live, is_fvg_er, is_atr_wide_mode, &coin_mode);
 
         let any_custom_hedge = use_custom_profile
             && cfg.coin_overrides.values().any(|v| {
@@ -1233,6 +1256,19 @@ impl BotRunner {
         fetch_funding_info(&self.http, &self.ctx, &symbols).await;
         fetch_open_interest_info(&self.http, &self.ctx, &symbols).await;
 
+        let needs_atr_ml = (global_strat.trail_strategy == "atr_wide" && global_strat.atr_ml_enabled)
+            || cfg.coin_overrides.values().any(|v| {
+                v.as_object().is_some_and(|ov| {
+                    ov.get("custom").and_then(|b| b.as_bool()).unwrap_or(false)
+                        && ov_str(ov, "trail_strategy").is_some_and(|t| t.eq_ignore_ascii_case("atr_wide"))
+                        && ov_bool(ov, "atr_ml_enabled").unwrap_or(global_strat.atr_ml_enabled)
+                })
+            });
+
+        if needs_atr_ml {
+            self.refresh_atr_ml_model(&cfg, &global_strat, &line_mode, &vol_type, &interval, None, Some(&engines)).await;
+        }
+
         let registry: SharedMarketRegistry = Arc::new(RwLock::new(HashMap::new()));
         let mut traders: Vec<Arc<SymbolTrader>> = Vec::with_capacity(symbols.len());
 
@@ -1322,6 +1358,20 @@ impl BotRunner {
         handles.push(tokio::spawn(open_interest_worker(self.http.clone(), Arc::clone(&self.ctx), Arc::clone(&registry))).abort_handle());
         handles.push(tokio::spawn(Arc::clone(self).session_guard_worker()).abort_handle());
 
+        if needs_atr_ml {
+            handles.push(
+                tokio::spawn(Arc::clone(self).atr_ml_refresh_worker(
+                    cfg.clone(),
+                    global_strat.clone(),
+                    line_mode.clone(),
+                    vol_type.clone(),
+                    interval.clone(),
+                    registry.clone(),
+                ))
+                .abort_handle(),
+            );
+        }
+
         if (matches!(coin_mode.as_str(), "top_gainers" | "top_losers" | "top_gainers_losers")
             || (is_fvg_er && coin_mode == "all_liquid"))
             && scanner_rescan_min > 0.0
@@ -1332,6 +1382,7 @@ impl BotRunner {
                     coin_mode,
                     scanner_rescan_min,
                     is_fvg_er,
+                    is_atr_wide_mode,
                     interval.clone(),
                     line_mode,
                     vol_type,
@@ -1368,12 +1419,132 @@ impl BotRunner {
     }
 
     #[allow(clippy::too_many_arguments)]
+    async fn refresh_atr_ml_model(
+        &self,
+        cfg: &BotConfig,
+        strat: &StratCfg,
+        line_mode: &str,
+        vol_type: &str,
+        interval: &str,
+        registry: Option<&SharedMarketRegistry>,
+        engines: Option<&HashMap<String, Arc<RwLock<VolStepEngine>>>>,
+    ) {
+        let mut loaded_syms = HashSet::new();
+        let mut histories: Vec<Vec<MlBar>> = Vec::new();
+        let mut btc_bars: Option<Vec<MlBar>> = None;
+
+        if let Some(engs) = engines {
+            for (sym, earc) in engs {
+                let e = earc.read().await;
+                let bv: Vec<MlBar> = e.closed_ml_bars.iter().copied().collect();
+                if sym == "BTCUSDT" {
+                    btc_bars = Some(bv.clone());
+                }
+                if !bv.is_empty() {
+                    loaded_syms.insert(sym.clone());
+                    histories.push(bv);
+                }
+            }
+        } else if let Some(reg) = registry {
+            let slots: Vec<MarketSlot> = reg.read().await.values().cloned().collect();
+            for s in slots {
+                let e = s.eng.read().await;
+                let bv: Vec<MlBar> = e.closed_ml_bars.iter().copied().collect();
+                if s.sym == "BTCUSDT" {
+                    btc_bars = Some(bv.clone());
+                }
+                if !bv.is_empty() {
+                    loaded_syms.insert(s.sym.clone());
+                    histories.push(bv);
+                }
+            }
+        }
+
+        if btc_bars.is_none() {
+            if let Ok(klines) = fetch_warmup_klines(&self.http, &self.ctx, "BTCUSDT", interval).await {
+                let bv = parse_klines_to_ml_bars(&klines, line_mode, vol_type, cfg.vol_len, cfg.vol_mult);
+                btc_bars = Some(bv);
+            }
+        }
+
+        // Pool across active anchor coins if fewer than 6 coins are active so Ridge never overfits on 1-3 symbols
+        let anchors = ["ETHUSDT", "SOLUSDT", "AVAXUSDT", "ADAUSDT", "DOGEUSDT", "SUIUSDT"];
+        for sym in anchors {
+            if histories.len() >= 6 {
+                break;
+            }
+            if loaded_syms.contains(sym) {
+                continue;
+            }
+            if let Ok(klines) = fetch_warmup_klines(&self.http, &self.ctx, sym, interval).await {
+                let bv = parse_klines_to_ml_bars(&klines, line_mode, vol_type, cfg.vol_len, cfg.vol_mult);
+                if bv.len() >= 160 {
+                    loaded_syms.insert(sym.to_string());
+                    histories.push(bv);
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+        }
+
+        let btc_ref = btc_bars.unwrap_or_default();
+        if let Some(trained) = train_atr_ml_from_histories(
+            &histories,
+            &btc_ref,
+            line_mode,
+            strat.atr_sl_mult,
+            strat.atr_act_mult,
+            strat.atr_cb_mult,
+            strat.atr_max_hold_bars,
+            strat.atr_ml_top_pct,
+            now_ms(),
+        ) {
+            let n_samp = trained.n_samples;
+            let cut = trained.threshold_bp;
+            let top_p = trained.top_pct;
+            let btc_r5 = trained.latest_btc_r5;
+            let mut c = self.ctx.write().await;
+            c.atr_ml_model = Some(trained);
+            c.add_log(
+                format!(
+                    "🧠 ATR-Wide ML Ridge aktif ({} koin, {} sampel S/R | Cutoff Top-{:.0}% >= {:+.1}bp | BTC r5={:+.1}bp)",
+                    histories.len(), n_samp, top_p, cut, btc_r5
+                ),
+                "bright_green",
+                "info",
+            );
+        } else {
+            self.ctx.write().await.add_log(
+                "⚠️ ATR-Wide ML: sampel S/R historis < 30, menunggu data cukup (entry ATR-Wide tetap aktif).",
+                "yellow",
+                "warning",
+            );
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn atr_ml_refresh_worker(
+        self: Arc<Self>,
+        cfg: BotConfig,
+        strat: StratCfg,
+        line_mode: String,
+        vol_type: String,
+        interval: String,
+        registry: SharedMarketRegistry,
+    ) {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(1800)).await;
+            self.refresh_atr_ml_model(&cfg, &strat, &line_mode, &vol_type, &interval, Some(&registry), None).await;
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
     async fn scanner_rescan_worker(
         self: Arc<Self>,
         cfg: BotConfig,
         coin_mode: String,
         rescan_min: f64,
         is_fvg_er: bool,
+        is_atr_wide_mode: bool,
         interval: String,
         line_mode: String,
         vol_type: String,
@@ -1404,7 +1575,12 @@ impl BotRunner {
                 .map(|r| r.symbol)
                 .collect()
             } else {
-                scan_top_symbols(&self.http, &coin_mode, 10).await
+                let lim = if is_atr_wide_mode && global_strat.max_active_coins > 0 {
+                    global_strat.max_active_coins.clamp(1, 20)
+                } else {
+                    10
+                };
+                scan_top_symbols(&self.http, &coin_mode, lim).await
             };
 
             if scanned.is_empty() {

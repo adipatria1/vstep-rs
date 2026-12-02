@@ -793,6 +793,20 @@ mod tests {
         assert_eq!(disk_cfg.demo_api_key, "secret_demo_k");
         assert_eq!(disk_cfg.demo_api_secret, "secret_demo_s");
         assert_eq!(disk_cfg.interval, "5m");
+
+        // Verify dedicated atr_wide_ml mode normalization via merge_and_normalize_config
+        let atr_patch = json!({
+            "bot_mode": "atr_wide_ml",
+            "interval": "3m",
+            "atr_sl_mult": 1.2,
+            "atr_ml_enabled": true
+        });
+        let atr_cfg = merge_and_normalize_config(&disk_cfg, atr_patch.as_object().unwrap()).unwrap();
+        assert_eq!(atr_cfg.bot_mode, "atr_wide_ml");
+        assert_eq!(atr_cfg.ind_type, "anchor_atr");
+        assert_eq!(atr_cfg.vol_type, "ATR");
+        assert_eq!(atr_cfg.line_mode, "Anchor");
+        assert_eq!(atr_cfg.trail_strategy, "atr_wide");
     }
 
     #[tokio::test]

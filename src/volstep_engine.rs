@@ -6,6 +6,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::fvg_quant::FvgVolumeEngine;
+use crate::ml_quant::MlBar;
 use crate::state::{interval_ms, now_ms};
 
 #[derive(Clone, Debug)]
@@ -163,6 +164,12 @@ pub struct VolStepEngine {
     pub fvg_mitigate_mode: String,
     pub fvg_engine: FvgVolumeEngine,
     pub sr_step_history: VecDeque<SrStepRecord>,
+    pub closed_ml_bars: VecDeque<MlBar>,
+    pub ml_consec_dir: i32,
+    pub ml_consec_cnt: i32,
+    pub ml_last_step_bar: usize,
+    pub ml_last_step_jump_vv: f64,
+    pub ml_last_step_dur: usize,
 }
 
 impl VolStepEngine {
@@ -247,6 +254,21 @@ impl VolStepEngine {
             fvg_mitigate_mode: "candle_close".into(),
             fvg_engine: FvgVolumeEngine::new(0.5, 15, 10),
             sr_step_history: VecDeque::with_capacity(400),
+            closed_ml_bars: VecDeque::with_capacity(1500),
+            ml_consec_dir: 0,
+            ml_consec_cnt: 0,
+            ml_last_step_bar: 0,
+            ml_last_step_jump_vv: 1.0,
+            ml_last_step_dur: 1,
+        }
+    }
+
+    pub fn patch_last_closed_ml_flow(&mut self, base_vol: f64, taker_buy_base_vol: f64) {
+        if let Some(last) = self.closed_ml_bars.back_mut() {
+            if base_vol > 0.0 {
+                last.v = base_vol;
+                last.tbr = (taker_buy_base_vol / base_vol).clamp(0.0, 1.0);
+            }
         }
     }
 
@@ -471,6 +493,7 @@ impl VolStepEngine {
         let cur_sr = self.confirmed_sr.unwrap_or(close_p);
         let mut is_step = false;
         let mut step_dir = 0_i32;
+        let mut jump_vv = 1.0_f64;
         let new_level = if let Some(vv) = vol_value {
             let step_level = if self.line_mode == "Anchor" || self.vol_type.eq_ignore_ascii_case("er") {
                 close_p
@@ -478,9 +501,10 @@ impl VolStepEngine {
                 let dir = if close_p > cur_sr { 1.0 } else { -1.0 };
                 cur_sr + dir * vv
             };
-            if (close_p - cur_sr).abs() > vv {
+            if vv > 0.0 && (close_p - cur_sr).abs() > vv {
                 is_step = true;
                 step_dir = if step_level > cur_sr { 1 } else { -1 };
+                jump_vv = (close_p - cur_sr).abs() / vv;
                 step_level
             } else {
                 cur_sr
@@ -491,6 +515,46 @@ impl VolStepEngine {
 
         self.step_triggered = is_step;
         self.step_direction = step_dir;
+
+        if is_step {
+            if step_dir == self.ml_consec_dir {
+                self.ml_consec_cnt += 1;
+            } else {
+                self.ml_consec_dir = step_dir;
+                self.ml_consec_cnt = 1;
+            }
+            self.ml_last_step_dur = self.closed_bars_count.saturating_sub(self.ml_last_step_bar);
+            self.ml_last_step_bar = self.closed_bars_count;
+            self.ml_last_step_jump_vv = jump_vv;
+        }
+
+        // Estimate live tbr from agg_trades if inside this closed bar window, overridden by patch_last_closed_ml_flow when available
+        let mut tbr_est = 0.5_f64;
+        if let (Some(ot), Some(ct)) = (open_time, close_time) {
+            let (mut buy_u, mut sell_u, mut cnt) = (0.0, 0.0, 0usize);
+            for &(ts, usd, is_buy) in &self.agg_trades {
+                if ts >= ot && ts <= ct {
+                    if is_buy { buy_u += usd; } else { sell_u += usd; }
+                    cnt += 1;
+                }
+            }
+            if cnt >= 4 && (buy_u + sell_u) > 0.0 {
+                tbr_est = (buy_u / (buy_u + sell_u)).clamp(0.0, 1.0);
+            }
+        }
+        if self.closed_ml_bars.len() >= 1500 {
+            self.closed_ml_bars.pop_front();
+        }
+        self.closed_ml_bars.push_back(MlBar {
+            ts_sec: open_time.unwrap_or(0) / 1000,
+            o: open_p,
+            h: high_p,
+            l: low_p,
+            c: close_p,
+            v: if close_p > 0.0 { quote_vol.max(0.0) / close_p } else { 0.0 },
+            tbr: tbr_est,
+            step_vv: vol_value.unwrap_or(0.0),
+        });
 
         if is_step {
             if let Some(ep) = self.cur_ep.take() {
@@ -1158,6 +1222,9 @@ pub fn initialize_engine_from_klines(
                 Some(iv_ms),
                 if k.len() > 7 { kline_f64(k, 7) } else { 0.0 },
             );
+            if k.len() > 9 {
+                eng.patch_last_closed_ml_flow(kline_f64(k, 5), kline_f64(k, 9));
+            }
         }
     }
 

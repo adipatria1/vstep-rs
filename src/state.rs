@@ -201,6 +201,12 @@ pub struct ViewSummary {
     pub funding_close_sec: i64,
     pub funding_settle_wait_sec: i64,
     pub live_sr_cut_loss: bool,
+    pub atr_sl_mult: f64,
+    pub atr_act_mult: f64,
+    pub atr_cb_mult: f64,
+    pub atr_max_hold_bars: usize,
+    pub atr_ml_enabled: bool,
+    pub atr_ml_top_pct: f64,
 }
 
 impl Default for ViewSummary {
@@ -243,6 +249,12 @@ impl Default for ViewSummary {
             funding_close_sec: 25,
             funding_settle_wait_sec: 15,
             live_sr_cut_loss: true,
+            atr_sl_mult: 1.2,
+            atr_act_mult: 1.5,
+            atr_cb_mult: 0.6,
+            atr_max_hold_bars: 120,
+            atr_ml_enabled: true,
+            atr_ml_top_pct: 30.0,
         }
     }
 }
@@ -294,6 +306,7 @@ pub struct BotContext {
     pub strat_cfg: Option<StratCfg>,
     pub arb_traders: Vec<Arc<PairArbTrader>>,
     pub arb_cfg: Option<PairArbCfg>,
+    pub atr_ml_model: Option<crate::ml_quant::TrainedAtrMl>,
 }
 
 impl BotContext {
@@ -327,6 +340,7 @@ impl BotContext {
             strat_cfg: None,
             arb_traders: Vec::new(),
             arb_cfg: None,
+            atr_ml_model: None,
         };
         ctx.init_view_from_config(cfg);
         ctx
@@ -346,6 +360,7 @@ impl BotContext {
         self.strat_cfg = None;
         self.arb_traders.clear();
         self.arb_cfg = None;
+        self.atr_ml_model = None;
         self.session_guard = SessionGuard {
             max_loss_usd: max_loss_usd.max(0.0),
             start_equity_usd: None,
@@ -434,6 +449,12 @@ impl BotContext {
             funding_close_sec: cfg.funding_close_sec,
             funding_settle_wait_sec: cfg.funding_settle_wait_sec,
             live_sr_cut_loss: cfg.live_sr_cut_loss,
+            atr_sl_mult: cfg.atr_sl_mult,
+            atr_act_mult: cfg.atr_act_mult,
+            atr_cb_mult: cfg.atr_cb_mult,
+            atr_max_hold_bars: cfg.atr_max_hold_bars,
+            atr_ml_enabled: cfg.atr_ml_enabled,
+            atr_ml_top_pct: cfg.atr_ml_top_pct,
         };
     }
 
@@ -530,6 +551,17 @@ impl BotContext {
         cfg_sum.insert("funding_close_sec".into(), json!(self.view.funding_close_sec));
         cfg_sum.insert("funding_settle_wait_sec".into(), json!(self.view.funding_settle_wait_sec));
         cfg_sum.insert("live_sr_cut_loss".into(), json!(self.view.live_sr_cut_loss));
+        cfg_sum.insert("atr_sl_mult".into(), json!(self.view.atr_sl_mult));
+        cfg_sum.insert("atr_act_mult".into(), json!(self.view.atr_act_mult));
+        cfg_sum.insert("atr_cb_mult".into(), json!(self.view.atr_cb_mult));
+        cfg_sum.insert("atr_max_hold_bars".into(), json!(self.view.atr_max_hold_bars));
+        cfg_sum.insert("atr_ml_enabled".into(), json!(self.view.atr_ml_enabled));
+        cfg_sum.insert("atr_ml_top_pct".into(), json!(self.view.atr_ml_top_pct));
+        if let Some(ref m) = self.atr_ml_model {
+            cfg_sum.insert("atr_ml_samples".into(), json!(m.n_samples));
+            cfg_sum.insert("atr_ml_cutoff_bp".into(), json!((m.threshold_bp * 100.0).round() / 100.0));
+            cfg_sum.insert("atr_ml_trained_at_ms".into(), json!(m.trained_at_ms));
+        }
 
         let arb_summary_json = json!({
             "equity_bps": (self.arb_summary.equity_bps * 100.0).round() / 100.0,
