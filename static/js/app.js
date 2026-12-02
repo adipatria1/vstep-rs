@@ -237,10 +237,43 @@ window.downloadLogFile = downloadLogFile;
 window.toggleTheme = toggleTheme;
 window.checkAndroidBridge = checkAndroidBridge;
 window.openServerConfigFromWeb = openServerConfigFromWeb;
+window.setHelpTip = setHelpTip;
+window.closeHelpTip = closeHelpTip;
+window.toggleHelpTip = toggleHelpTip;
 
-// Keyboard Accessibility: Escape key closes active modals
+document.addEventListener("click", (e) => {
+  const targetEl = e.target instanceof Element ? e.target : e.target?.parentElement;
+  const tipBtn = targetEl ? targetEl.closest(".help-tip-btn") : null;
+  if (tipBtn) {
+    e.preventDefault();
+    e.stopPropagation();
+    toggleHelpTip(tipBtn);
+    return;
+  }
+  const closeTipBtn = targetEl ? targetEl.closest("#helpTipPopoverClose") : null;
+  if (closeTipBtn) {
+    e.preventDefault();
+    e.stopPropagation();
+    closeHelpTip(true);
+    return;
+  }
+  const pop = document.getElementById("helpTipPopover");
+  if (pop && !pop.hidden && targetEl && !pop.contains(targetEl)) {
+    closeHelpTip(false);
+  }
+}, true);
+
+window.addEventListener("resize", () => closeHelpTip(false));
+document.addEventListener("scroll", () => closeHelpTip(false), true);
+
+// Keyboard Accessibility: Escape closes tip popover first, then active modal/drawer
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
+    const pop = document.getElementById("helpTipPopover");
+    if (pop && !pop.hidden) {
+      closeHelpTip(true);
+      return;
+    }
     const coinModal = document.getElementById("coinEditorModalBackdrop");
     if (coinModal && coinModal.classList.contains("open")) {
       closeCoinEditor();

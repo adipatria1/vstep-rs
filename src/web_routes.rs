@@ -224,7 +224,11 @@ async fn post_config(
 
     {
         let ctx = app.ctx.read().await;
-        if ctx.status != "STOPPED" {
+        let is_bot_active = matches!(
+            ctx.status.as_str(),
+            "RUNNING" | "STARTING" | "RECONNECTING" | "STOPPING"
+        );
+        if is_bot_active {
             if let Some(Value::String(next_bot_mode)) = patch.get("bot_mode") {
                 if !next_bot_mode.eq_ignore_ascii_case(&current.bot_mode) {
                     return (
@@ -269,6 +273,10 @@ async fn post_config(
 
     {
         let mut ctx = app.ctx.write().await;
+        if ctx.status == "ERROR" {
+            ctx.status = "STOPPED".into();
+            ctx.status_msg = "Konfigurasi diperbarui.".into();
+        }
         ctx.init_view_from_config(&new_cfg);
         ctx.add_log(
             format!("Konfigurasi disimpan (mode={}, env={}).", new_cfg.bot_mode, new_cfg.trading_env),
@@ -982,6 +990,7 @@ mod tests {
         assert!(prev_json["rows"].as_array().is_some());
 
         let st_resp = router
+            .clone()
             .oneshot(
                 Request::builder()
                     .method("POST")
@@ -997,9 +1006,30 @@ mod tests {
         assert_eq!(st_json["success"], true);
 
         tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+        {
+            let ctx = app.ctx.read().await;
+            assert_eq!(ctx.view.app_mode, "arbitrage");
+            assert_eq!(ctx.status, "ERROR");
+            assert!(ctx.status_msg.contains("API Key"));
+        }
+
+        // Switching mode after a failed start (status == ERROR) must succeed cleanly
+        let sw_resp = router
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/config")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"app_mode":"trade","bot_mode":"classic_volstep"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(sw_resp.status(), StatusCode::OK);
+        let sw_json: Value = serde_json::from_slice(&read_body_bytes(sw_resp).await).unwrap();
+        assert_eq!(sw_json["success"], true);
         let ctx = app.ctx.read().await;
-        assert_eq!(ctx.view.app_mode, "arbitrage");
-        assert_eq!(ctx.status, "ERROR");
-        assert!(ctx.status_msg.contains("API Key"));
+        assert_eq!(ctx.status, "STOPPED");
+        assert_eq!(ctx.view.app_mode, "trade");
     }
 }

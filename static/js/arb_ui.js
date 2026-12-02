@@ -30,14 +30,14 @@ function switchAppMode(mode) {
   const tradePosMode = document.getElementById("secTradePosModeWrap");
   const tradeRiskTail = document.getElementById("tradeModeRiskTailWrap");
   const arbSec = document.getElementById("arbSettingsSection");
-  const arbNote = document.getElementById("arbRiskNote");
+  const tipRisk = document.getElementById("tipRiskHeader");
 
   if (tradeTop) tradeTop.style.display = isArb ? "none" : "";
   if (tradeMain) tradeMain.style.display = isArb ? "none" : "";
   if (tradePosMode) tradePosMode.style.display = isArb ? "none" : "";
   if (tradeRiskTail) tradeRiskTail.style.display = isArb ? "none" : "";
   if (arbSec) arbSec.style.display = isArb ? "" : "none";
-  if (arbNote) arbNote.style.display = isArb ? "block" : "none";
+  if (tipRisk) tipRisk.style.display = isArb ? "inline-flex" : "none";
 
   if (isArb) {
     switchArbStrategy(document.getElementById("cfgArbStrategy")?.value || "cross_pair_ols");
@@ -69,17 +69,19 @@ function switchArbStrategy(strat) {
   const scanWrap = document.getElementById("secArbScanLimitWrap");
   const olsSig = document.getElementById("secArbOlsSignals");
   const dqSig = document.getElementById("secArbDualSignals");
-  const sDesc = document.getElementById("arbStrategyDesc");
 
   if (cpGrp) cpGrp.style.display = isOls ? "" : "none";
   if (dqGrp) dqGrp.style.display = isOls ? "none" : "";
   if (scanWrap) scanWrap.style.display = isOls ? "none" : "";
   if (olsSig) olsSig.style.display = isOls ? "" : "none";
   if (dqSig) dqSig.style.display = isOls ? "none" : "";
-  if (sDesc) {
-    sDesc.textContent = isOls
-      ? "Memakai Rolling OLS Beta (β) & Z-Score kointegrasi antar dua koin berpasangan kuat dengan eksekusi Mixed USDC/USDT."
-      : "Membandingkan spread kontrak XXXUSDC vs XXXUSDT pada koin yang sama secara 1:1 (cocok untuk altcoin likuid / spike).";
+  if (typeof setHelpTip === "function") {
+    setHelpTip(
+      "tipArbStrategy",
+      isOls
+        ? "Memakai Rolling OLS Beta (beta) & Z-Score kointegrasi antar dua koin berpasangan kuat dengan eksekusi Mixed USDC/USDT."
+        : "Membandingkan spread kontrak XXXUSDC vs XXXUSDT pada koin yang sama secara 1:1 (cocok untuk altcoin likuid / spike)."
+    );
   }
 }
 
@@ -98,16 +100,15 @@ function switchArbExecMode(mode) {
   const sel = document.getElementById("cfgArbExecMode");
   if (sel) sel.value = m;
   const secTo = document.getElementById("secArbMakerTimeout");
-  const desc = document.getElementById("arbExecModeDesc");
   if (secTo) secTo.style.display = (m !== "market") ? "" : "none";
-  if (desc) {
-    if (m === "dual_maker") {
-      desc.textContent = "Pasang Limit Post-Only (GTX) di USDC (0 bps) & USDT (2 bps) serentak hingga timeout; cancel gratis jika tak terisi (~4 bps round-trip VIP 0).";
-    } else if (m === "market") {
-      desc.textContent = "Masuk serentak memakai Market Order pada USDC dan USDT. Cepat, tetapi menanggung biaya taker fee kedua leg.";
-    } else {
-      desc.textContent = "Pasang Limit Post-Only di USDC dulu; begitu terisi langsung hedge Market USDT agar tetap netral.";
+  if (typeof setHelpTip === "function") {
+    let tip = "Pasang Limit Post-Only (GTX) di USDC (0 bps) & USDT (2 bps) serentak hingga timeout; cancel gratis jika tak terisi (~4 bps round-trip VIP 0).";
+    if (m === "market") {
+      tip = "Masuk serentak memakai Market Order pada USDC dan USDT. Cepat, tetapi menanggung biaya taker fee kedua leg.";
+    } else if (m === "maker_hedge") {
+      tip = "Pasang Limit Post-Only di USDC dulu; begitu terisi langsung hedge Market USDT agar tetap netral.";
     }
+    setHelpTip("tipArbExecMode", tip);
   }
 }
 
@@ -334,11 +335,10 @@ function applyArbPreset(presetKey) {
   const key = String(presetKey || "custom").toLowerCase();
   const sel = document.getElementById("cfgArbPreset");
   if (sel) sel.value = ARB_PRESETS_JS[key] ? key : "custom";
-  const descEl = document.getElementById("arbPresetDesc");
   const p = resolveArbPresetForEnv(key, _getSelectedTradingEnv());
   if (!p) {
-    if (descEl) {
-      descEl.textContent = "Atur semua angka manual di bawah, atau pilih salah satu Preset VIP 0 agar sinyal & exit otomatis selaras dengan biaya fee Binance.";
+    if (typeof setHelpTip === "function") {
+      setHelpTip("tipArbPreset", "Atur semua angka manual di bawah, atau pilih salah satu Preset VIP 0 agar sinyal & exit selaras dengan fee Binance.");
     }
     return;
   }
@@ -379,16 +379,17 @@ function applyArbPreset(presetKey) {
   switchArbCoinSource(p.arb_coin_source);
   switchArbExecMode(p.arb_exec_mode);
   switchArbExitExecMode(p.arb_exit_exec_mode);
-  if (descEl) descEl.textContent = p.desc;
+  if (typeof setHelpTip === "function") {
+    setHelpTip("tipArbPreset", p.desc);
+  }
 }
 
 function markArbCustom() {
   const sel = document.getElementById("cfgArbPreset");
   if (sel && sel.value !== "custom") {
     sel.value = "custom";
-    const descEl = document.getElementById("arbPresetDesc");
-    if (descEl) {
-      descEl.textContent = "Custom: Anda memodifikasi parameter secara manual.";
+    if (typeof setHelpTip === "function") {
+      setHelpTip("tipArbPreset", "Custom: Anda memodifikasi parameter secara manual.");
     }
   }
 }
@@ -400,16 +401,15 @@ function switchArbExitExecMode(mode) {
   const sel = document.getElementById("cfgArbExitExecMode");
   if (sel) sel.value = m;
   const secTo = document.getElementById("secArbExitMakerTimeout");
-  const desc = document.getElementById("arbExitExecModeDesc");
   if (secTo) secTo.style.display = (m !== "market") ? "" : "none";
-  if (desc) {
+  if (typeof setHelpTip === "function") {
+    let tip = "Semua exit menutup USDC dan USDT serentak dengan Market Order agar profit langsung terkunci cepat tanpa menunggu antrian orderbook.";
     if (m === "maker_both_fallback") {
-      desc.textContent = "Saat TP / Trailing Lock, coba tutup USDC (0 bps) dan USDT (2 bps) pakai Limit Post-Only serentak hingga timeout lalu Market-kan sisa yg belum penuh (~7 bps total). SL & Max Hold tetap Dual Market instan.";
+      tip = "Saat TP / Trailing Lock, coba tutup USDC (0 bps) dan USDT (2 bps) pakai Limit Post-Only serentak hingga timeout lalu Market-kan sisa yg belum penuh (~7 bps total). SL & Max Hold tetap Dual Market instan.";
     } else if (m === "maker_fallback") {
-      desc.textContent = "Saat TP / Trailing Lock, coba tutup USDC pakai Limit Post-Only (0 bps fee) hingga timeout lalu Market-kan sisanya. SL & Max Hold tetap Dual Market instan.";
-    } else {
-      desc.textContent = "Semua exit menutup USDC dan USDT serentak dengan Market Order agar profit langsung terkunci cepat tanpa menunggu antrian orderbook.";
+      tip = "Saat TP / Trailing Lock, coba tutup USDC pakai Limit Post-Only (0 bps fee) hingga timeout lalu Market-kan sisanya. SL & Max Hold tetap Dual Market instan.";
     }
+    setHelpTip("tipArbExitExecMode", tip);
   }
 }
 

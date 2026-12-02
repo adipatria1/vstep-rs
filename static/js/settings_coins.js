@@ -12,18 +12,18 @@ function renderCoinCards() {
   if (isSavedCustom) {
     bannerHtml = `
       <div class="coin-profile-banner profile-custom">
-        <div>
-          <span style="color: var(--color-green); font-weight: 700;">Status Mode: Kustom Per-Koin AKTIF</span>
-          <div style="color: var(--text-secondary); font-size: 11px;">Bot memantau dan mengeksekusi daftar koin di bawah sesuai parameter masing-masing.</div>
+        <div class="label-tip-row" style="width: 100%; justify-content: space-between;">
+          <span style="color: var(--color-green); font-weight: 700;">Mode Kustom: AKTIF</span>
+          <button type="button" class="help-tip-btn" data-tip="Bot memantau dan mengeksekusi daftar koin di bawah sesuai parameter masing-masing." aria-label="Tips Mode Kustom Aktif" aria-expanded="false" aria-controls="helpTipPopover">?</button>
         </div>
       </div>
     `;
   } else {
     bannerHtml = `
       <div class="coin-profile-banner profile-global">
-        <div>
-          <span style="color: var(--color-amber); font-weight: 700;">Mode Kustom Per-Koin Belum Aktif</span>
-          <div style="color: var(--text-secondary); font-size: 11px;">Edit daftar di bawah kapan saja. Klik "Simpan &amp; Aktifkan" di bawah form untuk menjadikan mode ini aktif.</div>
+        <div class="label-tip-row" style="width: 100%; justify-content: space-between;">
+          <span style="color: var(--color-amber); font-weight: 700;">Mode Kustom: Nonaktif</span>
+          <button type="button" class="help-tip-btn" data-tip="Edit daftar di bawah kapan saja, lalu klik Aktifkan Mode untuk menjalankan profil kustom per-koin." aria-label="Tips Mode Kustom Nonaktif" aria-expanded="false" aria-controls="helpTipPopover">?</button>
         </div>
       </div>
     `;
@@ -141,7 +141,7 @@ function renderCoinCards() {
             ${statusBadge}
           </div>
           <div class="coin-card-actions">
-            <button type="button" class="btn-coin-action" onclick="openCoinEditor('${escapeHtml(sym)}')">Kustomisasi</button>
+            <button type="button" class="btn-coin-action" onclick="openCoinEditor('${escapeHtml(sym)}')">Edit</button>
             <button type="button" class="btn-coin-action btn-danger" onclick="removeCoinConfig('${escapeHtml(sym)}')">Hapus</button>
           </div>
         </div>
@@ -336,6 +336,7 @@ function closeCoinEditor(e) {
   const modal = document.getElementById("coinEditorModalBackdrop");
   if (!modal) return;
   if (e && e.target !== modal) return;
+  if (typeof closeHelpTip === "function") closeHelpTip(false);
   modal.classList.remove("open");
   modal.style.display = "none";
   editingCoinSymbol = null;
@@ -371,13 +372,15 @@ function switchCoinEditorInd(ind) {
 
 function switchGlobalTrailExecMode(mode) {
   const secTimeout = document.getElementById("secTrailLimitTimeout");
-  const desc = document.getElementById("trailExecModeDesc");
   const isLimit = (mode === "smart_limit");
   if (secTimeout) secTimeout.style.display = isLimit ? "block" : "none";
-  if (desc) {
-    desc.textContent = isLimit
-      ? "Menutup posisi via LIMIT order (Maker Best Bid/Ask) untuk cegah slippage; fallback Market jika timeout > 0."
-      : "Menutup posisi seketika via Market / Trailing Stop Market saat terpicu.";
+  if (typeof setHelpTip === "function") {
+    setHelpTip(
+      "tipTrailExecMode",
+      isLimit
+        ? "Menutup posisi via LIMIT order (Maker Best Bid/Ask) untuk cegah slippage; fallback Market jika timeout > 0."
+        : "Menutup posisi seketika via Market / Trailing Stop Market saat terpicu."
+    );
   }
 }
 
@@ -407,11 +410,15 @@ function switchCoinEditorStrategy(strat) {
   const isAq = (strat === "auto_quant" || strat === "auto_quant_v2");
   if (autoQuantSec) autoQuantSec.style.display = isAq ? "block" : "none";
   const cTitle = document.getElementById("coinAqTitle");
-  const cV1 = document.getElementById("coinAqBoxV1");
-  const cV2 = document.getElementById("coinAqBoxV2");
-  if (cTitle) cTitle.textContent = (strat === "auto_quant_v2") ? "Auto Quant v2 (0 Input Manual)" : "Auto Quant (0 Input Manual)";
-  if (cV1) cV1.style.display = (strat === "auto_quant") ? "block" : "none";
-  if (cV2) cV2.style.display = (strat === "auto_quant_v2") ? "block" : "none";
+  if (cTitle) cTitle.textContent = (strat === "auto_quant_v2") ? "Auto Quant v2 (Otomatis)" : "Auto Quant (Otomatis)";
+  if (typeof setHelpTip === "function") {
+    setHelpTip(
+      "tipCoinAq",
+      strat === "auto_quant_v2"
+        ? "Bias dominan non-EMA (harga + volume kline + S/R + @aggTrade + OI). Skip entry melawan tren tanpa konfirmasi flow kuat. Filter live SL anti-kedip (>= 4s + fail-closed)."
+        : "Entry per S/R VolStep. Auto SL dari Winner MAE P85 (1500 kline). HOLD/EXIT dinamis oleh Auto-Fibo, @aggTrade, dan OI."
+    );
+  }
 }
 
 function saveCoinEditor() {

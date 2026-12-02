@@ -49,13 +49,15 @@ function switchGlobalLeverageMode(mode) {
   const isAuto = (mode === "auto_max");
   const sec = document.getElementById("secGlobalLeverage");
   const inp = document.getElementById("cfgLeverage");
-  const help = document.getElementById("globalLevHelp");
   if (inp) inp.disabled = isAuto;
   if (sec) sec.style.opacity = isAuto ? "0.55" : "1";
-  if (help) {
-    help.textContent = isAuto
-      ? "Bot otomatis mengambil leverage maksimal Binance per koin (/fapi/v1/leverageBracket)."
-      : "Gunakan angka leverage tetap (otomatis di-clamp jika melebihi batas koin).";
+  if (typeof setHelpTip === "function") {
+    setHelpTip(
+      "tipGlobalLev",
+      isAuto
+        ? "Bot otomatis mengambil leverage maksimal Binance per koin (/fapi/v1/leverageBracket)."
+        : "Gunakan angka leverage tetap (otomatis di-clamp jika melebihi batas koin)."
+    );
   }
 }
 
@@ -95,7 +97,6 @@ function switchTrailingStrategy(strat) {
   const secAutoQuant = document.getElementById("secAutoQuantSettings");
   const secFollowSr = document.getElementById("secFollowSrSettings");
   const secSrFlip = document.getElementById("secSrFlipSettings");
-  const desc = document.getElementById("trailStrategyDesc");
 
   const isClassic = (strat === "classic" || (strat === "single" && currentConfig?.trail_mode_type !== "roi"));
   const isRoi = (strat === "single_roi" || (strat === "single" && currentConfig?.trail_mode_type === "roi"));
@@ -109,31 +110,42 @@ function switchTrailingStrategy(strat) {
   if (secSrFlip) secSrFlip.style.display = (strat === "sr_flip") ? "block" : "none";
   const isAq = (strat === "auto_quant" || strat === "auto_quant_v2");
   if (secAutoQuant) secAutoQuant.style.display = isAq ? "block" : "none";
-  const aqV1 = document.getElementById("aqBoxV1");
-  const aqV2 = document.getElementById("aqBoxV2");
-  if (aqV1) aqV1.style.display = (strat === "auto_quant") ? "block" : "none";
-  if (aqV2) aqV2.style.display = (strat === "auto_quant_v2") ? "block" : "none";
 
-  if (desc) {
-    if (isClassic) {
-      desc.textContent = "Trailing berbasis pergerakan harga % dari harga entry & callback dari puncak harga.";
-    } else if (strat === "stepped") {
-      desc.textContent = "3 tingkatan pengetatan callback adaptif berbasis Net ROI (Tier 1, Tier 2, Tier 3).";
-    } else if (strat === "hybrid") {
-      desc.textContent = "Amankan separuh profit via Limit Order Maker di Binance, sisa 50% runner bebas risiko.";
-    } else if (strat === "tp_runner") {
-      desc.textContent = "Ambil TP1 & TP2 via Limit Maker, lalu kunci BE mulai candle berikutnya sampai Next S/R (vstra).";
-    } else if (strat === "auto_quant") {
-      desc.textContent = "Analisa otomatis 1500 kline, Auto-Fibonacci ter-clamp, @aggTrade, dan OI untuk menentukan HOLD vs EXIT tanpa parameter rumit.";
-    } else if (strat === "auto_quant_v2") {
-      desc.textContent = "Auto Quant v2 non-EMA: gabungkan harga & volume 1500 kline, struktur S/R, @aggTrade, OI, filter counter-trend, dan live SL anti-kedip.";
-    } else if (strat === "follow_sr") {
-      desc.textContent = "Follow Step SR (er_v2 Opsi 5): SL awal di SR sebelumnya lalu geser bertahap tiap muncul step SR searah baru.";
-    } else if (strat === "sr_flip") {
-      desc.textContent = "Hold ikut sinyal S/R dan exit hanya saat S/R berlawanan: jika profit cooldown dulu, jika loss langsung switch sinyal.";
-    } else if (isRoi) {
-      desc.textContent = "Trailing satu tahap konstan berbasis Net ROI modal margin setelah dipotong estimasi fee.";
-    }
+  const aqSummaryTitle = document.getElementById("aqSummaryTitle");
+  if (aqSummaryTitle) {
+    aqSummaryTitle.textContent = (strat === "auto_quant_v2")
+      ? "Auto Quant v2 (Otomatis)"
+      : "Auto Quant (Otomatis)";
+  }
+  if (typeof setHelpTip === "function") {
+    setHelpTip(
+      "tipAqDetail",
+      strat === "auto_quant_v2"
+        ? "Dominasi @aggTrade + ER Chop Filter + Anti-Chase. AutoSL jaga ruang napas WinMAE P85, Floor ER hingga P75, filter live SL anti-kedip (>= 4s + fail-closed), dan proteksi climax."
+        : "Entry mengikuti sinyal S/R VolStep. SL otomatis dari Winner MAE P85 (1500 kline) dan anti-ruin. Auto-Fibonacci + @aggTrade + OI menentukan HOLD vs EXIT."
+    );
+  }
+
+  let stratTip = "Trailing berbasis pergerakan harga % dari harga entry & callback dari puncak harga.";
+  if (strat === "stepped") {
+    stratTip = "3 tingkatan pengetatan callback adaptif berbasis Net ROI (Tier 1, Tier 2, Tier 3).";
+  } else if (strat === "hybrid") {
+    stratTip = "Amankan separuh profit via Limit Order Maker di Binance, sisa 50% runner bebas risiko.";
+  } else if (strat === "tp_runner") {
+    stratTip = "Ambil TP1 & TP2 via Limit Maker, lalu kunci BE mulai candle berikutnya sampai Next S/R (vstra).";
+  } else if (strat === "auto_quant") {
+    stratTip = "Analisa otomatis 1500 kline, Auto-Fibonacci ter-clamp, @aggTrade, dan OI untuk menentukan HOLD vs EXIT tanpa parameter manual.";
+  } else if (strat === "auto_quant_v2") {
+    stratTip = "Auto Quant v2 non-EMA: gabungkan harga & volume 1500 kline, struktur S/R, @aggTrade, OI, filter counter-trend, dan live SL anti-kedip.";
+  } else if (strat === "follow_sr") {
+    stratTip = "Follow Step SR: SL awal di SR sebelumnya lalu geser bertahap tiap muncul step SR searah baru.";
+  } else if (strat === "sr_flip") {
+    stratTip = "Hold ikut sinyal S/R dan exit hanya saat S/R berlawanan: jika profit cooldown dulu, jika loss langsung switch sinyal.";
+  } else if (isRoi) {
+    stratTip = "Trailing satu tahap konstan berbasis Net ROI modal margin setelah dipotong estimasi fee.";
+  }
+  if (typeof setHelpTip === "function") {
+    setHelpTip("tipTrailStrategy", stratTip);
   }
 }
 
@@ -143,22 +155,21 @@ function switchCoinMode(mode) {
 
   const secManual = document.getElementById("secManualCoins");
   const secScanner = document.getElementById("secScannerSettings");
-  const desc = document.getElementById("coinModeDesc");
   const isClassic = (document.getElementById("cfgBotMode")?.value || "classic_volstep") !== "fvg_er_quant";
 
   if (secManual) secManual.style.display = (mode === "manual") ? "block" : "none";
   if (secScanner && isClassic) secScanner.style.display = (mode === "manual") ? "none" : "block";
 
-  if (desc) {
-    if (mode === "top_gainers") {
-      desc.textContent = "Otomatis memantau 10 koin dengan kenaikan tertinggi 24h di Binance Futures.";
-    } else if (mode === "top_losers") {
-      desc.textContent = "Otomatis memantau 10 koin dengan penurunan terdalam 24h di Binance Futures.";
-    } else if (mode === "top_gainers_losers") {
-      desc.textContent = "Otomatis memantau gabungan 5 Top Gainers + 5 Top Losers (Total 10 koin teraktif).";
-    } else {
-      desc.textContent = "Input koin manual sesuai daftar simbol yang Anda tentukan.";
-    }
+  let cmTip = "Input koin manual sesuai daftar simbol yang Anda tentukan.";
+  if (mode === "top_gainers") {
+    cmTip = "Otomatis memantau 10 koin dengan kenaikan tertinggi 24h di Binance Futures.";
+  } else if (mode === "top_losers") {
+    cmTip = "Otomatis memantau 10 koin dengan penurunan terdalam 24h di Binance Futures.";
+  } else if (mode === "top_gainers_losers") {
+    cmTip = "Otomatis memantau gabungan 5 Top Gainers + 5 Top Losers (Total 10 koin teraktif).";
+  }
+  if (typeof setHelpTip === "function") {
+    setHelpTip("tipCoinMode", cmTip);
   }
 }
 
@@ -349,23 +360,23 @@ function updateSettingsLockState() {
     } else if (currentSettingsView === "api") {
       btnSave.style.display = "inline-flex";
       btnSave.disabled = false;
-      btnSave.textContent = "Simpan API & Env";
+      btnSave.textContent = "Simpan API";
     } else {
       btnSave.style.display = "inline-flex";
       btnSave.disabled = blocked;
       if (blocked) {
-        btnSave.textContent = "Hentikan Bot untuk Ganti Mode";
+        btnSave.textContent = "Mode Terkunci";
       } else if (currentSettingsView === activeSavedMode) {
-        btnSave.textContent = "Simpan Perubahan";
+        btnSave.textContent = "Simpan";
       } else {
-        const tName = MODE_VIEW_META[currentSettingsView]?.title || "Mode Ini";
-        btnSave.textContent = `Simpan & Aktifkan ${tName}`;
+        btnSave.textContent = "Aktifkan Mode";
       }
     }
   }
 }
 
 function openSettingsView(view) {
+  if (typeof closeHelpTip === "function") closeHelpTip(false);
   const valid = MODE_VIEW_META[view] ? view : "hub";
   currentSettingsView = valid;
 
@@ -375,11 +386,12 @@ function openSettingsView(view) {
   const backBtn = document.getElementById("btnSettingsBack");
   const cancelBtn = document.getElementById("btnSettingsCancel");
   const titleEl = document.getElementById("settingsDrawerTitle");
-  const subEl = document.getElementById("settingsDrawerSubtitle");
 
   const meta = MODE_VIEW_META[valid];
   if (titleEl) titleEl.textContent = meta.title;
-  if (subEl) subEl.textContent = meta.subtitle;
+  if (typeof setHelpTip === "function") {
+    setHelpTip("btnSettingsHeaderTip", meta.subtitle);
+  }
 
   if (hubEl) hubEl.style.display = (valid === "hub") ? "block" : "none";
   if (apiEl) apiEl.style.display = (valid === "api") ? "block" : "none";
@@ -690,14 +702,16 @@ async function openSettings() {
     if (document.getElementById("cfgArbExitZ")) document.getElementById("cfgArbExitZ").value = currentConfig.arb_exit_z !== undefined ? currentConfig.arb_exit_z : 0.25;
     if (document.getElementById("cfgArbMinCorr")) document.getElementById("cfgArbMinCorr").value = currentConfig.arb_min_corr !== undefined ? currentConfig.arb_min_corr : 0.70;
 
-    const arbDescEl = document.getElementById("arbPresetDesc");
-    if (arbDescEl) {
+    if (typeof setHelpTip === "function") {
       const pObj = (typeof resolveArbPresetForEnv === "function")
         ? resolveArbPresetForEnv(arbPreset, activeEnv)
         : ((typeof ARB_PRESETS_JS !== "undefined" && ARB_PRESETS_JS[arbPreset]) ? ARB_PRESETS_JS[arbPreset] : null);
-      arbDescEl.textContent = pObj
-        ? pObj.desc
-        : "Pilih template (*) untuk mengisi parameter Arbitrage rekomendasi VIP 0, atau biarkan Custom untuk atur manual.";
+      setHelpTip(
+        "tipArbPreset",
+        pObj
+          ? pObj.desc
+          : "Pilih preset (*) untuk mengisi parameter Arbitrage rekomendasi VIP 0, atau pilih Custom untuk atur manual."
+      );
     }
     if (document.getElementById("cfgArbCoinSource")) document.getElementById("cfgArbCoinSource").value = currentConfig.arb_coin_source || "manual";
     if (document.getElementById("cfgArbCoins")) document.getElementById("cfgArbCoins").value = currentConfig.arb_coins || "NEAR, 1000SHIB";
@@ -736,6 +750,7 @@ async function openSettings() {
 
 function closeSettings(e) {
   if (e && e.target !== settingsBackdrop) return;
+  if (typeof closeHelpTip === "function") closeHelpTip(false);
   settingsBackdrop.classList.remove("open");
 }
 

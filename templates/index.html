@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>TradeBot [PIXEL SUNSET]</title>
+  <title>TradeBot</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'><rect width='16' height='16' fill='%23250a4d'/><rect x='6' y='1' width='4' height='2' fill='%23ffd15c'/><rect x='7' y='3' width='2' height='2' fill='%23fb8f4c'/><rect x='3' y='5' width='10' height='8' fill='%23fffcf0'/><rect x='2' y='7' width='1' height='4' fill='%23cc318b'/><rect x='13' y='7' width='1' height='4' fill='%23cc318b'/><rect x='5' y='7' width='2' height='2' fill='%233d1878'/><rect x='9' y='7' width='2' height='2' fill='%233d1878'/><rect x='5' y='10' width='6' height='1' fill='%230a733e'/></svg>">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -14,11 +14,11 @@
       if (savedTheme === "dark") document.documentElement.dataset.theme = "dark";
     } catch (e) {}
   </script>
-  <link rel="stylesheet" href="/static/css/base.css?v=20261212">
-  <link rel="stylesheet" href="/static/css/dashboard_market.css?v=20261212">
-  <link rel="stylesheet" href="/static/css/dashboard_panels.css?v=20261212">
-  <link rel="stylesheet" href="/static/css/modals.css?v=20261212">
-  <link rel="stylesheet" href="/static/css/responsive.css?v=20261212">
+  <link rel="stylesheet" href="/static/css/base.css?v=20261214">
+  <link rel="stylesheet" href="/static/css/dashboard_market.css?v=20261214">
+  <link rel="stylesheet" href="/static/css/dashboard_panels.css?v=20261214">
+  <link rel="stylesheet" href="/static/css/modals.css?v=20261214">
+  <link rel="stylesheet" href="/static/css/responsive.css?v=20261214">
 </head>
 <body>
   {% include 'partials/dashboard.html' %}
@@ -27,12 +27,20 @@
 
   {% include 'partials/modals.html' %}
 
-  <script src="/static/js/state.js?v=20261212"></script>
-  <script src="/static/js/dashboard.js?v=20261212"></script>
-  <script src="/static/js/fvg_ui.js?v=20261212"></script>
-  <script src="/static/js/arb_ui.js?v=20261212"></script>
-  <script src="/static/js/settings_global.js?v=20261212"></script>
-  <script src="/static/js/settings_coins.js?v=20261212"></script>
-  <script src="/static/js/app.js?v=20261212"></script>
+  <div class="help-tip-popover" id="helpTipPopover" role="dialog" aria-modal="false" aria-labelledby="helpTipPopoverTitle" hidden>
+    <div class="help-tip-head">
+      <span class="help-tip-title" id="helpTipPopoverTitle">Tips</span>
+      <button type="button" class="help-tip-close" id="helpTipPopoverClose" aria-label="Tutup tips">&times;</button>
+    </div>
+    <div class="help-tip-body" id="helpTipPopoverBody"></div>
+  </div>
+
+  <script src="/static/js/state.js?v=20261214"></script>
+  <script src="/static/js/dashboard.js?v=20261214"></script>
+  <script src="/static/js/fvg_ui.js?v=20261214"></script>
+  <script src="/static/js/arb_ui.js?v=20261214"></script>
+  <script src="/static/js/settings_global.js?v=20261214"></script>
+  <script src="/static/js/settings_coins.js?v=20261214"></script>
+  <script src="/static/js/app.js?v=20261214"></script>
 </body>
 </html>

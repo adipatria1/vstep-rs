@@ -85,15 +85,6 @@ function renderDashboard(data) {
     if (btnCloseAll) btnCloseAll.style.display = "none";
   }
 
-  // 2.5 App Version Badge
-  const versionEl = document.getElementById("appVersionBadge");
-  if (versionEl && window.AndroidBridge && typeof window.AndroidBridge.getAppVersion === "function") {
-    try {
-      const v = window.AndroidBridge.getAppVersion();
-      if (v) versionEl.textContent = `v${v}`;
-    } catch (e) {}
-  }
-
   // 3. Account Metrics Strip
   if (data.account) {
     accWallet.textContent = data.account.wallet_str;

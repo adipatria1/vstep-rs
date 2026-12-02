@@ -1,7 +1,7 @@
 {
   "trading_env": "demo",
-  "demo_api_key": "",
-  "demo_api_secret": "",
+  "demo_api_key": "7wGMvKW5bAdDM0hYmJx9RLcwNYQuZUiCugTpbv3JVPiI2Zl9BYrlinryIOfIOzDI",
+  "demo_api_secret": "ZIyoY5k4CIUF0245IdfJS39Jk2NNL2rp5p0FJweM6NLa1CXeGjQJy17M0tlxrSQm",
   "live_api_key": "",
   "live_api_secret": "",
   "execution_profile": "global",

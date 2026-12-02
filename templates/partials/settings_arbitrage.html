@@ -1,21 +1,26 @@
         <!-- ARBITRAGE SPREAD & CROSS-PAIR STAT-ARB SECTION -->
         <div id="arbSettingsSection" style="display: none;">
           <div class="form-section">
-            <div class="form-section-title">0. Template / Preset Arbitrage (Hasil Uji OpenMarket VIP 0)</div>
+            <div class="form-section-title">0. Preset Arbitrage</div>
             <div class="form-group">
-              <label for="cfgArbPreset">Pilih Preset Arbitrage</label>
+              <div class="label-tip-row">
+                <label for="cfgArbPreset">Pilih Preset</label>
+                <button type="button" class="help-tip-btn" id="tipArbPreset" data-tip="Default Juara Riset 7-Hari: Mixed-Quote Cross-Pair Rolling OLS (Z>=2.0, Corr>=0.70, Dual Maker GTX) dengan profit bersih +256 s/d +506 bps/minggu &amp; drawdown terendah." aria-label="Tips Preset Arbitrage" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+              </div>
               <select id="cfgArbPreset" class="form-select" onchange="applyArbPreset(this.value)">
-                <option value="statarb_vip0_champ" selected>* Juara #1 VIP 0: Cross-Pair Stat-Arb OLS (DOGE/1000SHIB, BTC/ETH, BNB/ETH | Z&gt;=2.0)</option>
-                <option value="statarb_l1_alt">Cross-Pair Altcoin L1 (SUI/SOL, NEAR/SOL, NEAR/SUI | Z&gt;=2.0)</option>
-                <option value="dual_quote_near">Dual-Quote Likuid (NEAR &amp; 1000SHIB USDC/USDT | Dev &gt;= 5 bps)</option>
-                <option value="vip0_dual_maker">Dual-Quote Spike Scanner (Top Dual | Dev &gt;= 8-11.5 bps)</option>
-                <option value="vip0_alt_safe">Dual-Quote Altcoin Safe (~10 bps Fee | Maker+Hedge | Dev &gt;= 10 bps)</option>
-                <option value="custom">Custom (Atur Semua Parameter Manual)</option>
+                <option value="statarb_vip0_champ" selected>* Cross-Pair OLS VIP 0 (DOGE/1000SHIB, BTC/ETH, BNB/ETH)</option>
+                <option value="statarb_l1_alt">Cross-Pair Altcoin L1 (SUI/SOL, NEAR/SOL, NEAR/SUI)</option>
+                <option value="dual_quote_near">Dual-Quote Likuid (NEAR &amp; 1000SHIB | Dev &gt;= 5 bps)</option>
+                <option value="vip0_dual_maker">Dual-Quote Spike Scanner (Dev &gt;= 8-11.5 bps)</option>
+                <option value="vip0_alt_safe">Dual-Quote Altcoin Safe (Maker+Hedge | Dev &gt;= 10 bps)</option>
+                <option value="custom">Custom (Manual)</option>
               </select>
-              <span class="field-help" id="arbPresetDesc">* Default Juara Riset 7-Hari: Mixed-Quote Cross-Pair Rolling OLS (Z&gt;=2.0, Corr&gt;=0.70, Dual Maker GTX) dengan profit bersih +256 s/d +506 bps/minggu &amp; drawdown terendah.</span>
             </div>
             <div class="form-group" style="margin-top: 8px;">
-              <label id="lblArbStrategySwitch">Metode Sinyal &amp; Hedge Pair</label>
+              <div class="label-tip-row">
+                <label id="lblArbStrategySwitch">Metode Sinyal</label>
+                <button type="button" class="help-tip-btn" id="tipArbStrategy" data-tip="Memakai Rolling OLS Beta (&beta;) &amp; Z-Score kointegrasi antar dua koin berpasangan kuat dengan eksekusi Mixed USDC/USDT." aria-label="Tips Metode Sinyal Arbitrage" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+              </div>
               <div class="arb-strategy-switch" role="group" aria-labelledby="lblArbStrategySwitch">
                 <button type="button" id="btnArbStratOls" class="arb-strat-btn active" aria-pressed="true" onclick="switchArbStrategy('cross_pair_ols'); markArbCustom();">
                   Cross-Pair OLS
@@ -25,67 +30,76 @@
                 </button>
               </div>
               <input type="hidden" id="cfgArbStrategy" value="cross_pair_ols">
-              <span class="field-help" id="arbStrategyDesc">Memakai Rolling OLS Beta (&beta;) &amp; Z-Score kointegrasi antar dua koin berpasangan kuat dengan eksekusi Mixed USDC/USDT.</span>
             </div>
           </div>
 
           <div class="form-section">
-            <div class="form-section-title">1. Pilihan Pair &amp; Batas Aktivitas</div>
+            <div class="form-section-title">1. Pilihan Pair &amp; Aktivitas</div>
 
             <div id="secArbCrossPairGroup">
               <div class="form-group">
-                <label for="cfgArbStatPairs">Daftar Cross-Pair (Format: LEGA/LEGB, pisahkan koma)</label>
+                <div class="label-tip-row">
+                  <label for="cfgArbStatPairs">Daftar Cross-Pair</label>
+                  <button type="button" class="help-tip-btn" data-tip="Format LEGA/LEGB dipisah koma. Kombinasikan Leg A USDC (0 bps Maker) + Leg B USDT (2 bps Maker) agar round-trip VIP 0 ~4 bps." aria-label="Tips Daftar Cross-Pair" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+                </div>
                 <input type="text" id="cfgArbStatPairs" class="form-input" value="DOGEUSDC/1000SHIBUSDT, BTCUSDC/ETHUSDT, BNBUSDC/ETHUSDT" placeholder="DOGEUSDC/1000SHIBUSDT, BTCUSDC/ETHUSDT, BNBUSDC/ETHUSDT" oninput="markArbCustom()">
-                <span class="field-help">Kombinasikan Leg A berkontrak USDC (0 bps Maker) + Leg B berkontrak USDT (2 bps Maker) agar biaya round-trip VIP 0 cuma ~4 bps.</span>
               </div>
               <div class="form-row" style="margin-top: 8px;">
                 <div class="form-group">
-                  <label for="cfgArbOlsTf">Timeframe Bar OLS</label>
+                  <label for="cfgArbOlsTf">Timeframe OLS</label>
                   <select id="cfgArbOlsTf" class="form-select" onchange="markArbCustom()">
+                    <option value="1m">1m</option>
                     <option value="5m">5m</option>
-                    <option value="15m" selected>15m (Rekomendasi Juara)</option>
+                    <option value="15m" selected>15m (Rekomendasi)</option>
                     <option value="30m">30m</option>
                     <option value="1h">1h</option>
                   </select>
                 </div>
                 <div class="form-group">
-                  <label for="cfgArbOlsBars">Window Rolling OLS (Bar = 12 Jam)</label>
-                  <input type="number" id="cfgArbOlsBars" class="form-input" min="12" max="200" step="4" value="48" oninput="markArbCustom()">
+                  <div class="label-tip-row">
+                    <label for="cfgArbOlsBars">Window OLS (Bar)</label>
+                    <button type="button" class="help-tip-btn" data-tip="Jumlah bar ke belakang untuk regresi OLS (48 bar di 15m = 12 jam)." aria-label="Tips Window OLS" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+                  </div>
+                  <input type="number" id="cfgArbOlsBars" class="form-input" min="12" max="240" step="4" value="48" oninput="markArbCustom()">
                 </div>
               </div>
             </div>
 
             <div id="secArbDualQuoteGroup" style="display: none;">
               <div class="form-group">
-                <label for="cfgArbCoinSource">Sumber Koin Dual-Quote</label>
+                <div class="label-tip-row">
+                  <label for="cfgArbCoinSource">Sumber Koin Dual-Quote</label>
+                  <button type="button" class="help-tip-btn" data-tip="Hanya memantau koin yang memiliki kontrak Perpetual USDT dan USDC sekaligus pada venue aktif." aria-label="Tips Sumber Koin Dual-Quote" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+                </div>
                 <select id="cfgArbCoinSource" class="form-select" onchange="switchArbCoinSource(this.value); markArbCustom();">
-                  <option value="manual" selected>Manual (Daftar Koin Pilihan)</option>
-                  <option value="top_dual">Auto Scanner Top Dual Likuid</option>
+                  <option value="manual" selected>Manual (Daftar Pilihan)</option>
+                  <option value="top_dual">Auto Scanner Top Dual</option>
                 </select>
-                <span class="field-help">Hanya koin yang memiliki kontrak Perpetual USDT dan USDC sekaligus pada venue aktif (Demo atau Live) yang dipantau.</span>
               </div>
 
               <div id="secArbManualCoins" class="form-group">
-                <label for="cfgArbCoins">Daftar Koin (pisahkan koma)</label>
+                <div class="label-tip-row">
+                  <label for="cfgArbCoins">Daftar Koin</label>
+                  <button type="button" class="help-tip-btn" data-tip="Tulis simbol dasar dipisah koma (misal: NEAR, 1000SHIB, BTC). Sistem otomatis memasangkan USDC dan USDT." aria-label="Tips Daftar Koin Arbitrage" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+                </div>
                 <input type="text" id="cfgArbCoins" class="form-input" value="NEAR, 1000SHIB" placeholder="NEAR, 1000SHIB" oninput="markArbCustom()">
-                <span class="field-help">Tuliskan simbol dasar seperti NEAR, 1000SHIB, BTC. Sistem otomatis memasangkan kontrak USDC dan USDT.</span>
               </div>
             </div>
 
             <div class="form-row" style="margin-top: 8px;">
               <div class="form-group" id="secArbScanLimitWrap">
-                <label for="cfgArbScanLimit">Maks Koin Dipantau (Auto Scanner)</label>
+                <label for="cfgArbScanLimit">Maks Koin Scanner</label>
                 <input type="number" id="cfgArbScanLimit" class="form-input" min="1" max="25" step="1" value="12" oninput="markArbCustom()">
               </div>
               <div class="form-group">
-                <label for="cfgArbMaxActivePairs">Maks Pair Entry Simultan</label>
+                <label for="cfgArbMaxActivePairs">Maks Pair Simultan</label>
                 <input type="number" id="cfgArbMaxActivePairs" class="form-input" min="1" max="20" step="1" value="2" oninput="markArbCustom()">
               </div>
             </div>
 
             <div class="arb-preview-bar">
               <button type="button" id="btnArbPreview" class="btn btn-outline" onclick="previewArbPairs()">
-                Cek Pair &amp; Sinyal Live
+                Cek Pair
               </button>
               <span id="arbPreviewStatus" class="arb-preview-status">Siap memindai</span>
             </div>
@@ -93,47 +107,53 @@
           </div>
 
           <div class="form-section">
-            <div class="form-section-title">2. Parameter Sinyal &amp; Gate Keamanan</div>
+            <div class="form-section-title">2. Sinyal &amp; Gate Keamanan</div>
 
             <div id="secArbOlsSignals">
               <div class="form-row">
                 <div class="form-group">
-                  <label for="cfgArbEntryZ">Trigger Entry Z-Score (&plusmn;Z)</label>
+                  <div class="label-tip-row">
+                    <label for="cfgArbEntryZ">Trigger Entry (&plusmn;Z)</label>
+                    <button type="button" class="help-tip-btn" data-tip="Entry saat harga menyimpang >= 2.0 standar deviasi dari model OLS." aria-label="Tips Trigger Entry Z" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+                  </div>
                   <input type="number" id="cfgArbEntryZ" class="form-input" min="0.5" max="6" step="0.1" value="2.0" oninput="markArbCustom()">
-                  <span class="field-help">Entry saat harga menyimpang &ge; 2.0 standar deviasi dari model OLS.</span>
                 </div>
                 <div class="form-group">
-                  <label for="cfgArbExitZ">Target Exit Mean-Revert Z-Score</label>
+                  <div class="label-tip-row">
+                    <label for="cfgArbExitZ">Target Exit (Z)</label>
+                    <button type="button" class="help-tip-btn" data-tip="Tutup posisi saat Z kembali ke <= +/- 0.25 di sekitar rata-rata model." aria-label="Tips Target Exit Z" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+                  </div>
                   <input type="number" id="cfgArbExitZ" class="form-input" min="-2" max="2" step="0.05" value="0.25" oninput="markArbCustom()">
-                  <span class="field-help">Tutup posisi saat Z kembali ke &le; &plusmn;0.25 di sekitar rata-rata model.</span>
                 </div>
               </div>
               <div class="form-group" style="margin-top: 8px;">
-                <label for="cfgArbMinCorr">Minimal Korelasi Pearson Gate (r)</label>
+                <div class="label-tip-row">
+                  <label for="cfgArbMinCorr">Min Korelasi (r)</label>
+                  <button type="button" class="help-tip-btn" data-tip="Blokir entry bila korelasi window turun di bawah 0.70 (mencegah trade saat pasangan putus tren)." aria-label="Tips Min Korelasi" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+                </div>
                 <input type="number" id="cfgArbMinCorr" class="form-input" min="0" max="0.99" step="0.05" value="0.70" oninput="markArbCustom()">
-                <span class="field-help">Blokir entry bila korelasi 12 jam turun di bawah 0.70 (mencegah trade saat pasangan putus tren).</span>
               </div>
             </div>
 
             <div id="secArbDualSignals" style="display: none;">
               <div class="form-row">
                 <div class="form-group">
-                  <label for="cfgArbWindowSec">Window Rata-Rata (Detik)</label>
+                  <label for="cfgArbWindowSec">Window Mean (Detik)</label>
                   <input type="number" id="cfgArbWindowSec" class="form-input" min="10" max="600" step="5" value="90" oninput="markArbCustom()">
                 </div>
                 <div class="form-group">
-                  <label for="cfgArbMinSamples">Minimal Tick Pemanasan</label>
+                  <label for="cfgArbMinSamples">Min Tick Pemanasan</label>
                   <input type="number" id="cfgArbMinSamples" class="form-input" min="5" max="200" step="5" value="20" oninput="markArbCustom()">
                 </div>
               </div>
 
               <div class="form-row" style="margin-top: 8px;">
                 <div class="form-group">
-                  <label for="cfgArbEntryDevBps">Deviasi Entry dari Mean (bps)</label>
+                  <label for="cfgArbEntryDevBps">Deviasi Entry (bps)</label>
                   <input type="number" id="cfgArbEntryDevBps" class="form-input" min="0.2" max="50" step="0.25" value="5.0" oninput="markArbCustom()">
                 </div>
                 <div class="form-group">
-                  <label for="cfgArbExitDevBps">Target Exit di Sisi Lawan Mean (bps)</label>
+                  <label for="cfgArbExitDevBps">Target Exit (bps)</label>
                   <input type="number" id="cfgArbExitDevBps" class="form-input" min="-10" max="30" step="0.25" value="0.5" oninput="markArbCustom()">
                 </div>
               </div>
@@ -141,12 +161,14 @@
 
             <div class="form-row" style="margin-top: 8px;">
               <div class="form-group">
-                <label for="cfgArbEstFeeBps">Estimasi Fee Round-Trip (bps)</label>
+                <div class="label-tip-row">
+                  <label for="cfgArbEstFeeBps">Est Fee Round-Trip (bps)</label>
+                  <button type="button" class="help-tip-btn" data-tip="Otomatis dikalibrasi saat Start sesuai Demo vs Live via /fapi/v1/commissionRate." aria-label="Tips Estimasi Fee" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+                </div>
                 <input type="number" id="cfgArbEstFeeBps" class="form-input" min="0" max="50" step="0.5" value="4.5" oninput="markArbCustom()">
-                <span class="field-help">Otomatis dikalibrasi saat Start sesuai Demo vs Live via /fapi/v1/commissionRate.</span>
               </div>
               <div class="form-group">
-                <label for="cfgArbMinNetBps">Minimal Net Profit Filter (bps)</label>
+                <label for="cfgArbMinNetBps">Min Net Filter (bps)</label>
                 <input type="number" id="cfgArbMinNetBps" class="form-input" min="0" max="50" step="0.25" value="4.0" oninput="markArbCustom()">
               </div>
             </div>
@@ -154,74 +176,81 @@
             <div class="form-group" style="margin-top: 8px;">
               <label class="dialog-checkbox-wrap">
                 <input type="checkbox" id="chkArbAllowShortUsdc" checked onchange="markArbCustom()">
-                <span style="font-weight: 600;">Izinkan Kedua Arah (Long Leg A / Short Leg B &amp; Sebaliknya)</span>
+                <span style="font-weight: 600;">Izinkan Kedua Arah Pair</span>
               </label>
             </div>
           </div>
 
           <div class="form-section">
-            <div class="form-section-title">3. Eksekusi Entry, Exit &amp; Pengaman Pair</div>
+            <div class="form-section-title">3. Eksekusi &amp; Pengaman Pair</div>
             <div class="form-row">
               <div class="form-group">
-                <label for="cfgArbExecMode">Metode Eksekusi Entry</label>
+                <div class="label-tip-row">
+                  <label for="cfgArbExecMode">Eksekusi Entry</label>
+                  <button type="button" class="help-tip-btn" id="tipArbExecMode" data-tip="Pasang Limit Post-Only (GTX) di USDC (0 bps) &amp; USDT (2 bps) serentak hingga timeout; cancel gratis jika tak terisi." aria-label="Tips Eksekusi Entry" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+                </div>
                 <select id="cfgArbExecMode" class="form-select" onchange="switchArbExecMode(this.value); markArbCustom();">
-                  <option value="dual_maker" selected>Dual Maker GTX (USDC+USDT ~2 bps Entry)</option>
-                  <option value="maker_hedge">Maker Post-Only (GTX) + Hedge Market</option>
-                  <option value="market">Dual Market Instan (Fee Taker)</option>
+                  <option value="dual_maker" selected>Dual Maker GTX (~2 bps)</option>
+                  <option value="maker_hedge">Maker GTX + Hedge Market</option>
+                  <option value="market">Dual Market (Taker)</option>
                 </select>
-                <span class="field-help" id="arbExecModeDesc">Pasang Limit Post-Only (GTX) di USDC (0 bps) &amp; USDT (2 bps) serentak hingga timeout; cancel gratis jika tak terisi (~4 bps round-trip VIP 0).</span>
               </div>
               <div class="form-group" id="secArbMakerTimeout">
-                <label for="cfgArbMakerTimeoutMs">Batas Tunggu Maker Entry (ms)</label>
+                <label for="cfgArbMakerTimeoutMs">Timeout Maker Entry (ms)</label>
                 <input type="number" id="cfgArbMakerTimeoutMs" class="form-input" min="200" max="10000" step="50" value="800" oninput="markArbCustom()">
               </div>
             </div>
 
             <div class="form-row" style="margin-top: 8px;">
               <div class="form-group">
-                <label for="cfgArbExitExecMode">Metode Eksekusi Exit Profit</label>
+                <div class="label-tip-row">
+                  <label for="cfgArbExitExecMode">Eksekusi Exit Profit</label>
+                  <button type="button" class="help-tip-btn" id="tipArbExitExecMode" data-tip="Saat TP / Mean-Revert, coba tutup Leg A &amp; Leg B pakai Limit Post-Only serentak hingga timeout lalu Market-kan sisanya." aria-label="Tips Eksekusi Exit Profit" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+                </div>
                 <select id="cfgArbExitExecMode" class="form-select" onchange="switchArbExitExecMode(this.value); markArbCustom();">
-                  <option value="market">Dual Market Instant (Pasti Cepat)</option>
-                  <option value="maker_fallback">Maker GTX USDC + Fallback Market (~10 bps)</option>
-                  <option value="maker_both_fallback" selected>Dual Maker GTX (USDC+USDT) + Fallback (~4-7 bps)</option>
+                  <option value="market">Dual Market Instant</option>
+                  <option value="maker_fallback">Maker GTX + Fallback</option>
+                  <option value="maker_both_fallback" selected>Dual Maker GTX + Fallback</option>
                 </select>
-                <span class="field-help" id="arbExitExecModeDesc">Saat TP / Mean-Revert, coba tutup Leg A &amp; Leg B pakai Limit Post-Only serentak hingga timeout lalu Market-kan sisanya.</span>
               </div>
               <div class="form-group" id="secArbExitMakerTimeout">
-                <label for="cfgArbExitMakerTimeoutMs">Batas Tunggu Maker Exit (ms)</label>
+                <label for="cfgArbExitMakerTimeoutMs">Timeout Maker Exit (ms)</label>
                 <input type="number" id="cfgArbExitMakerTimeoutMs" class="form-input" min="150" max="5000" step="50" value="1200" oninput="markArbCustom()">
               </div>
             </div>
 
             <div class="form-row" style="margin-top: 8px;">
               <div class="form-group">
-                <label for="cfgArbTrailActBps">Aktif Trailing Lock (+bps, 0 = Ikut Z/Mean-Revert)</label>
+                <label for="cfgArbTrailActBps">Trailing Lock (+bps, 0=Z)</label>
                 <input type="number" id="cfgArbTrailActBps" class="form-input" min="0" max="200" step="0.5" value="0" oninput="markArbCustom()">
               </div>
               <div class="form-group">
-                <label for="cfgArbTrailCbBps">Callback Trailing Lock (bps)</label>
+                <label for="cfgArbTrailCbBps">Callback Lock (bps)</label>
                 <input type="number" id="cfgArbTrailCbBps" class="form-input" min="0.2" max="100" step="0.5" value="2.0" oninput="markArbCustom()">
               </div>
             </div>
 
             <div class="form-row" style="margin-top: 8px;">
               <div class="form-group">
-                <label for="cfgArbTpBps">Hard Take Profit Net (+bps, 0 = Off)</label>
+                <label for="cfgArbTpBps">Hard TP Net (+bps, 0=Off)</label>
                 <input type="number" id="cfgArbTpBps" class="form-input" min="0" max="500" step="0.5" value="0" oninput="markArbCustom()">
               </div>
               <div class="form-group">
-                <label for="cfgArbSlBps">SL Divergensi Pair (bps, 0 = Off)</label>
+                <label for="cfgArbSlBps">SL Divergensi (bps)</label>
                 <input type="number" id="cfgArbSlBps" class="form-input" min="0" max="500" step="5" value="150" oninput="markArbCustom()">
               </div>
             </div>
 
             <div class="form-row" style="margin-top: 8px;">
               <div class="form-group">
-                <label for="cfgArbMaxHoldSec">Max Hold Pair (Detik, 28800 = 8 Jam)</label>
+                <div class="label-tip-row">
+                  <label for="cfgArbMaxHoldSec">Max Hold (Detik)</label>
+                  <button type="button" class="help-tip-btn" data-tip="Batas waktu tahan posisi pair (28800 detik = 8 jam)." aria-label="Tips Max Hold Pair" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+                </div>
                 <input type="number" id="cfgArbMaxHoldSec" class="form-input" min="0" max="86400" step="60" value="28800" oninput="markArbCustom()">
               </div>
               <div class="form-group">
-                <label for="cfgArbCooldownSec">Cooldown Antar Transaksi Pair (Detik)</label>
+                <label for="cfgArbCooldownSec">Cooldown Pair (Detik)</label>
                 <input type="number" id="cfgArbCooldownSec" class="form-input" min="0" max="300" step="1" value="15" oninput="markArbCustom()">
               </div>
             </div>

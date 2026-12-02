@@ -326,4 +326,21 @@ html, body {
   .hub-api-strip {
     padding: 10px;
   }
+
+  .help-tip-btn {
+    width: 24px;
+    height: 24px;
+  }
+
+  .help-tip-btn::after {
+    content: "";
+    position: absolute;
+    inset: -10px;
+  }
+
+  .help-tip-close {
+    width: 36px;
+    height: 36px;
+    font-size: 18px;
+  }
 }

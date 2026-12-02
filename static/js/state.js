@@ -165,6 +165,88 @@ function escapeHtml(str) {
 }
 
 // =====================================================================
+// CLICK-TO-OPEN (?) HELP TIP POPOVER CONTROLLER
+// =====================================================================
+let activeHelpTipBtn = null;
+
+function setHelpTip(btnOrId, text) {
+  const btn = typeof btnOrId === "string" ? document.getElementById(btnOrId) : btnOrId;
+  if (!btn) return;
+  const clean = String(text || "").trim();
+  btn.dataset.tip = clean;
+  if (activeHelpTipBtn === btn) {
+    const bodyEl = document.getElementById("helpTipPopoverBody");
+    if (bodyEl) bodyEl.textContent = clean;
+  }
+}
+
+function positionHelpTip(btn) {
+  const pop = document.getElementById("helpTipPopover");
+  if (!pop || !btn) return;
+  pop.style.visibility = "hidden";
+  pop.hidden = false;
+
+  const btnRect = btn.getBoundingClientRect();
+  const popRect = pop.getBoundingClientRect();
+  const pad = 12;
+  const gap = 8;
+
+  let top = btnRect.bottom + gap;
+  if (top + popRect.height > window.innerHeight - pad) {
+    const aboveTop = btnRect.top - popRect.height - gap;
+    if (aboveTop >= pad) {
+      top = aboveTop;
+    } else {
+      top = Math.max(pad, window.innerHeight - popRect.height - pad);
+    }
+  }
+  const maxLeft = Math.max(pad, window.innerWidth - popRect.width - pad);
+  const left = Math.min(Math.max(pad, btnRect.left), maxLeft);
+
+  pop.style.top = `${Math.round(top)}px`;
+  pop.style.left = `${Math.round(left)}px`;
+  pop.style.visibility = "visible";
+}
+
+function closeHelpTip(restoreFocus = false) {
+  const pop = document.getElementById("helpTipPopover");
+  if (pop) pop.hidden = true;
+  const prevBtn = activeHelpTipBtn;
+  activeHelpTipBtn = null;
+  if (prevBtn) {
+    prevBtn.setAttribute("aria-expanded", "false");
+    if (restoreFocus && typeof prevBtn.focus === "function") {
+      prevBtn.focus();
+    }
+  }
+}
+
+function toggleHelpTip(btn) {
+  const pop = document.getElementById("helpTipPopover");
+  if (!pop || !btn) return;
+  const isSameOpen = activeHelpTipBtn === btn && !pop.hidden;
+  if (isSameOpen) {
+    closeHelpTip(false);
+    return;
+  }
+  closeHelpTip(false);
+  const tipText = btn.dataset.tip || "";
+  if (!tipText) return;
+
+  const titleEl = document.getElementById("helpTipPopoverTitle");
+  const bodyEl = document.getElementById("helpTipPopoverBody");
+  if (titleEl) {
+    const rawLbl = (btn.getAttribute("aria-label") || "Tips").replace(/^Tips\s+/i, "");
+    titleEl.textContent = rawLbl || "Tips";
+  }
+  if (bodyEl) bodyEl.textContent = tipText;
+
+  activeHelpTipBtn = btn;
+  btn.setAttribute("aria-expanded", "true");
+  positionHelpTip(btn);
+}
+
+// =====================================================================
 // DOWNLOAD RUNTIME LOG (log.txt)
 // =====================================================================
 async function downloadLogFile() {

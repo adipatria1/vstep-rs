@@ -1,66 +1,66 @@
   <!-- STOP CONFIRMATION MODAL -->
-  <div class="modal-backdrop" id="stopModalBackdrop" onclick="closeStopModal(event)">
+  <div class="modal-backdrop" id="stopModalBackdrop" onclick="closeStopModal(event)" role="dialog" aria-modal="true" aria-labelledby="stopModalTitle">
     <div class="dialog-box" onclick="event.stopPropagation()">
       <div class="dialog-header">
-        <h3 class="dialog-title">Hentikan Bot Trading</h3>
+        <h3 class="dialog-title" id="stopModalTitle">Hentikan Bot Trading</h3>
       </div>
       <div class="dialog-body">
-        <p class="dialog-text">Apakah Anda yakin ingin menghentikan bot trading?</p>
-        <label class="dialog-checkbox-wrap">
-          <input type="checkbox" id="chkCloseLegsOnStop" checked>
-          <span>Tutup semua posisi aktif di market sekarang</span>
-        </label>
-        <p class="dialog-subtext">Jika posisi dibiarkan terbuka, exit Next S/R tidak akan berjalan karena bot dimatikan.</p>
+        <p class="dialog-text">Yakin ingin menghentikan bot trading?</p>
+        <div class="checkbox-tip-row">
+          <label class="dialog-checkbox-wrap">
+            <input type="checkbox" id="chkCloseLegsOnStop" checked>
+            <span>Tutup semua posisi aktif</span>
+          </label>
+          <button type="button" class="help-tip-btn" data-tip="Jika dibiarkan terbuka, exit Next S/R otomatis tidak berjalan saat bot mati." aria-label="Tips tutup posisi saat stop" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+        </div>
       </div>
       <div class="dialog-footer">
         <button type="button" class="btn btn-outline" onclick="closeStopModal()">Batal</button>
-        <button type="button" class="btn btn-danger" onclick="confirmStopBot()">Hentikan Bot</button>
+        <button type="button" class="btn btn-danger" onclick="confirmStopBot()">Hentikan</button>
       </div>
     </div>
   </div>
 
-  <!-- CLOSE ALL POSITIONS MODAL (Modern Minimalist UI, No Native Confirm) -->
-  <div class="modal-backdrop" id="closeAllModalBackdrop" onclick="closeCloseAllModal(event)">
+  <!-- CLOSE ALL POSITIONS MODAL -->
+  <div class="modal-backdrop" id="closeAllModalBackdrop" onclick="closeCloseAllModal(event)" role="dialog" aria-modal="true" aria-labelledby="closeAllModalTitle">
     <div class="dialog-box" onclick="event.stopPropagation()">
       <div class="dialog-header">
         <div class="dialog-header-with-badge">
-          <h3 class="dialog-title">Tutup Semua Posisi Aktif</h3>
-          <span class="dialog-badge-danger">Market Order</span>
+          <h3 class="dialog-title" id="closeAllModalTitle">Tutup Posisi Aktif</h3>
+          <span class="dialog-badge-danger">Market</span>
         </div>
       </div>
       <div class="dialog-body">
-        <p class="dialog-text">Apakah Anda yakin ingin menutup seluruh posisi yang sedang terbuka di Binance sekarang?</p>
-        <div class="dialog-alert-box">
-          <div class="dialog-alert-icon" style="font-weight: 700; font-size: 15px; color: var(--color-amber);">!</div>
-          <div class="dialog-alert-content">
-            <span class="dialog-alert-title">Perhatian Eksekusi</span>
-            <span class="dialog-alert-desc">Seluruh order trailing stop dan perlindungan yang terkait akan dibatalkan, dan posisi akan diratakan (FLAT) seketika. Bot akan tetap aktif memantau pasar.</span>
-          </div>
+        <div class="label-tip-row" style="align-items: flex-start;">
+          <p class="dialog-text" style="margin-bottom: 0;">Tutup seluruh posisi terbuka di Binance sekarang?</p>
+          <button type="button" class="help-tip-btn" data-tip="Semua order trailing terkait dibatalkan dan posisi diratakan (FLAT) via Market Order. Bot tetap aktif memantau pasar." aria-label="Tips eksekusi tutup posisi" aria-expanded="false" aria-controls="helpTipPopover">?</button>
         </div>
       </div>
       <div class="dialog-footer">
         <button type="button" class="btn btn-outline" onclick="closeCloseAllModal()">Batal</button>
-        <button type="button" class="btn btn-danger" id="btnConfirmCloseAll" onclick="confirmCloseAll()">Tutup Semua Posisi</button>
+        <button type="button" class="btn btn-danger" id="btnConfirmCloseAll" onclick="confirmCloseAll()">Tutup Posisi</button>
       </div>
     </div>
   </div>
 
   <!-- COIN CUSTOMIZATION MODAL -->
-  <div class="modal-backdrop" id="coinEditorModalBackdrop" onclick="closeCoinEditor(event)" style="display: none;">
+  <div class="modal-backdrop" id="coinEditorModalBackdrop" onclick="closeCoinEditor(event)" role="dialog" aria-modal="true" aria-labelledby="coinEditorTitle" style="display: none;">
     <div class="dialog-box" style="max-width: 600px; width: 95%; max-height: 90vh; overflow-y: auto;" onclick="event.stopPropagation()">
       <div class="dialog-header">
         <div class="dialog-header-with-badge">
           <h3 class="dialog-title" id="coinEditorTitle">Kustomisasi Koin: BTCUSDT</h3>
           <span class="dialog-badge-info" id="coinEditorBadge">Kustom</span>
         </div>
-        <button class="drawer-close" onclick="closeCoinEditor()">&times;</button>
+        <button type="button" class="drawer-close" onclick="closeCoinEditor()" aria-label="Tutup editor koin">&times;</button>
       </div>
       <div class="dialog-body" style="display: flex; flex-direction: column; gap: 14px;">
-        <label class="toggle-checkbox-label">
-          <input type="checkbox" id="coinCustomToggle" onchange="toggleCoinCustomFields(this.checked)">
-          <span>Gunakan Konfigurasi Kustom untuk Koin Ini</span>
-        </label>
-        <span class="field-help">Jika dimatikan, koin ini akan otomatis mengikuti pengaturan Global Default.</span>
+        <div class="checkbox-tip-row">
+          <label class="toggle-checkbox-label">
+            <input type="checkbox" id="coinCustomToggle" onchange="toggleCoinCustomFields(this.checked)">
+            <span>Aktifkan Konfigurasi Kustom</span>
+          </label>
+          <button type="button" class="help-tip-btn" data-tip="Jika dimatikan, koin ini otomatis mengikuti pengaturan Global Default." aria-label="Tips konfigurasi kustom koin" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+        </div>
 
         <div id="coinCustomFieldsWrap" style="display: flex; flex-direction: column; gap: 14px;">
           <!-- Timeframe & Indicator -->
@@ -311,20 +311,9 @@
 
           <!-- Auto Quant Params -->
           <div id="coinStratAutoQuantSec" class="dynamic-strat-sec" style="display: none;">
-            <div class="form-section-title" id="coinAqTitle">Auto Quant (0 Input Manual)</div>
-            <div class="aq-info-box" id="coinAqBoxV1">
-              <ul class="aq-points">
-                <li>Entry per S/R VolStep.</li>
-                <li>Auto SL dari Winner MAE P85 (1500 kline).</li>
-                <li>HOLD / EXIT dinamis oleh Auto-Fibo, @aggTrade, dan OI.</li>
-              </ul>
-            </div>
-            <div class="aq-info-box" id="coinAqBoxV2" style="display: none;">
-              <ul class="aq-points">
-                <li>Bias dominan non-EMA (harga + volume kline + struktur S/R + @aggTrade + OI).</li>
-                <li>Skip entry melawan tren dominan tanpa konfirmasi volume &amp; flow kuat.</li>
-                <li>Filter live SL anti-kedip (>= 4s + fail-closed) dan proteksi puncak climax.</li>
-              </ul>
+            <div class="label-tip-row">
+              <div class="form-section-title" id="coinAqTitle" style="margin-bottom: 0; flex: 1;">Auto Quant (Otomatis)</div>
+              <button type="button" class="help-tip-btn" id="tipCoinAq" data-tip="Entry per S/R VolStep. Auto SL dari Winner MAE P85 (1500 kline). HOLD/EXIT dinamis oleh Auto-Fibo, @aggTrade, dan OI." aria-label="Tips detail Auto Quant" aria-expanded="false" aria-controls="helpTipPopover">?</button>
             </div>
           </div>
 
@@ -372,17 +361,19 @@
 
           <!-- Live S/R Cut Loss Setting per-koin -->
           <div class="form-group" style="margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-subtle);">
-            <label class="dialog-checkbox-wrap" style="cursor: pointer; display: flex; align-items: center; gap: 8px;">
-              <input type="checkbox" id="coinLiveSrCutLoss" checked>
-              <span style="font-weight: 600; color: var(--text-primary);">Cut Loss Instan S/R Berlawanan Live</span>
-            </label>
-            <span class="field-help">Jika aktif, posisi berlawanan langsung di-cut loss seketika saat S/R berlawanan muncul live, tanpa menunggu candle bar close.</span>
+            <div class="checkbox-tip-row">
+              <label class="dialog-checkbox-wrap" style="cursor: pointer; display: flex; align-items: center; gap: 8px;">
+                <input type="checkbox" id="coinLiveSrCutLoss" checked>
+                <span style="font-weight: 600; color: var(--text-primary);">Cut Loss S/R Live</span>
+              </label>
+              <button type="button" class="help-tip-btn" data-tip="Jika aktif, posisi langsung di-cut loss seketika saat S/R berlawanan muncul live, tanpa menunggu candle close." aria-label="Tips Cut Loss S/R Live" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+            </div>
           </div>
         </div>
       </div>
       <div class="dialog-footer">
         <button type="button" class="btn btn-outline" onclick="closeCoinEditor()">Batal</button>
-        <button type="button" class="btn btn-primary" onclick="saveCoinEditor()">Terapkan Kustomisasi</button>
+        <button type="button" class="btn btn-primary" onclick="saveCoinEditor()">Simpan</button>
       </div>
     </div>
   </div>

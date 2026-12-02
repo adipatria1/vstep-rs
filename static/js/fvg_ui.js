@@ -65,9 +65,10 @@ function applyFvgPreset(key) {
   const sel = document.getElementById("cfgFvgPreset");
   if (sel) sel.value = k;
   const p = FVG_PRESETS_JS[k];
-  const desc = document.getElementById("fvgPresetDesc");
   if (!p) {
-    if (desc) desc.textContent = "Mode Custom: semua parameter timeframe, ER & filter FVG diatur manual.";
+    if (typeof setHelpTip === "function") {
+      setHelpTip("tipFvgPreset", "Mode Custom: semua parameter timeframe, ER & filter FVG diatur manual.");
+    }
     return;
   }
   if (document.getElementById("cfgFvgInterval")) document.getElementById("cfgFvgInterval").value = p.interval;
@@ -82,15 +83,18 @@ function applyFvgPreset(key) {
   if (document.getElementById("cfgFvgRetestMaxAge")) document.getElementById("cfgFvgRetestMaxAge").value = p.fvg_retest_max_age;
   if (document.getElementById("chkFvgAllowSrInsideOpp")) document.getElementById("chkFvgAllowSrInsideOpp").checked = !!p.fvg_allow_sr_inside_opp;
   if (document.getElementById("cfgFvgMaxHoldBars")) document.getElementById("cfgFvgMaxHoldBars").value = p.fvg_max_hold_bars;
-  if (desc) desc.textContent = p.desc;
+  if (typeof setHelpTip === "function") {
+    setHelpTip("tipFvgPreset", p.desc);
+  }
 }
 
 function markFvgCustom() {
   const sel = document.getElementById("cfgFvgPreset");
   if (sel && sel.value !== "custom") {
     sel.value = "custom";
-    const desc = document.getElementById("fvgPresetDesc");
-    if (desc) desc.textContent = "Mode Custom: semua parameter timeframe, ER & filter FVG diatur manual.";
+    if (typeof setHelpTip === "function") {
+      setHelpTip("tipFvgPreset", "Mode Custom: semua parameter timeframe, ER & filter FVG diatur manual.");
+    }
   }
 }
 

@@ -1,18 +1,20 @@
         <!-- FVG + ADAPTIVE ER QUANT SECTION (MODULAR PANEL) -->
         <div id="fvgErQuantSection" style="display: none;">
           <div class="form-section">
-            <div class="form-section-title">1. Preset Strategi Panduan (FVG + ER)</div>
+            <div class="form-section-title">1. Preset Strategi (FVG + ER)</div>
             <div class="form-group">
-              <label for="cfgFvgPreset">Pilih Preset Backtest</label>
+              <div class="label-tip-row">
+                <label for="cfgFvgPreset">Pilih Preset</label>
+                <button type="button" class="help-tip-btn" id="tipFvgPreset" data-tip="Rekomendasi harian: Scalp 5m ER 100/2.5x + Filter Step >= 2.0% + Retest (Max 20x)." aria-label="Tips Preset FVG ER" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+              </div>
               <select id="cfgFvgPreset" class="form-select" onchange="applyFvgPreset(this.value)">
-                <option value="scalp_5m">* Scalp 5m - Rekomendasi (ER 100 / 2.5x | Step &gt;= 2.0% | Max 20x)</option>
-                <option value="scalp_3m">Scalp 3m Agresif (ER 100 / 2.5x | Step &gt;= 2.0% | Max 20x)</option>
-                <option value="all_15m_200">All-Rounder 15m (ER 200 / 2.5x | Step &gt;= 1.0% | Max 15x)</option>
-                <option value="all_15m_100">All-Rounder 15m Fast (ER 100 / 2.5x | Step &gt;= 1.0% | Max 15x)</option>
-                <option value="swing_30m">Swing 30m Safe (ER 300 / 2.0x | No Retest | Max 10x)</option>
-                <option value="custom">Custom (Atur Parameter Manual)</option>
+                <option value="scalp_5m" selected>* Scalp 5m (ER 100 / 2.5x | Step &gt;= 2%)</option>
+                <option value="scalp_3m">Scalp 3m Agresif (Step &gt;= 2%)</option>
+                <option value="all_15m_200">All-Rounder 15m (ER 200 / 2.5x)</option>
+                <option value="all_15m_100">All-Rounder 15m Fast (ER 100)</option>
+                <option value="swing_30m">Swing 30m Safe (No Retest)</option>
+                <option value="custom">Custom (Manual)</option>
               </select>
-              <span class="field-help" id="fvgPresetDesc">Rekomendasi harian: Scalp 5m dengan Adaptive ER + Filter Step &gt;= 2.0%.</span>
             </div>
 
             <div class="form-row">
@@ -28,9 +30,11 @@
                 </select>
               </div>
               <div class="form-group">
-                <label for="cfgFvgMinStepPct">Min Step ER (%)</label>
+                <div class="label-tip-row">
+                  <label for="cfgFvgMinStepPct">Min Step ER (%)</label>
+                  <button type="button" class="help-tip-btn" data-tip="Filter koin sempit (&lt; 2% untuk 5m / &lt; 1% untuk 15m)." aria-label="Tips Min Step ER" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+                </div>
                 <input type="number" id="cfgFvgMinStepPct" class="form-input" min="0.1" max="20" step="0.1" value="2.0" onchange="markFvgCustom()">
-                <span class="field-help">Filter koin sempit (&lt; 2% untuk 5m / &lt; 1% untuk 15m).</span>
               </div>
             </div>
 
@@ -60,9 +64,12 @@
           </div>
 
           <div class="form-section">
-            <div class="form-section-title">2. Screener Tahap 1-4 (Filter &amp; Ranking Koin)</div>
+            <div class="form-section-title">2. Screener Tahap 1-4</div>
             <div class="form-group">
-              <label for="cfgFvgCoinSource">Sumber Koin Scan</label>
+              <div class="label-tip-row">
+                <label for="cfgFvgCoinSource">Sumber Koin Scan</label>
+                <button type="button" class="help-tip-btn" data-tip="Tahap 1 menyaring volume &amp; % gerak 24j, lalu Tahap 2-4 meranking Rezim 3-poin (UP/DOWN) &amp; membuang Choppy." aria-label="Tips Sumber Koin Scan" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+              </div>
               <select id="cfgFvgCoinSource" class="form-select" onchange="switchFvgCoinSource(this.value)">
                 <option value="top_gainers_losers">Top Gainers &amp; Losers (Rekomendasi)</option>
                 <option value="top_gainers">Top Gainers (24 Jam)</option>
@@ -70,7 +77,6 @@
                 <option value="all_liquid">Semua Koin Likuid (Top Vol + Gerak)</option>
                 <option value="manual">Daftar Manual Pilihan</option>
               </select>
-              <span class="field-help">Tahap 1 menyaring volume &amp; % gerak 24j, lalu Tahap 2-4 meranking Rezim 3-poin (UP/DOWN) &amp; membuang Choppy.</span>
             </div>
 
             <div id="secFvgManualSymbols" class="form-group" style="display: none;">
@@ -102,8 +108,8 @@
             </div>
 
             <div style="margin-top: 10px; display: flex; gap: 8px; align-items: center;">
-              <button type="button" id="btnFvgPreview" class="btn btn-outline" onclick="previewFvgScreener()" style="min-height: 36px; font-size: 12px;">
-                Preview Screener FVG+ER
+              <button type="button" id="btnFvgPreview" class="btn btn-outline" onclick="previewFvgScreener()" style="min-height: 44px; font-size: 12px;">
+                Cek Screener
               </button>
               <span id="fvgPreviewStatus" style="font-size: 11px; color: var(--text-muted);"></span>
             </div>
@@ -157,11 +163,13 @@
             </div>
 
             <div class="form-group" style="margin-top: 6px;">
-              <label class="dialog-checkbox-wrap" style="cursor: pointer; display: flex; align-items: center; gap: 8px;">
-                <input type="checkbox" id="chkFvgAllowSrInsideOpp">
-                <span style="font-weight: 600;">Izinkan S/R Entry Saat Harga di Dalam FVG Lawan</span>
-              </label>
-              <span class="field-help">Default mati sesuai panduan: jangan BUY di dalam box BEAR FVG atau SELL di dalam box BULL FVG.</span>
+              <div class="checkbox-tip-row">
+                <label class="dialog-checkbox-wrap" style="cursor: pointer; display: flex; align-items: center; gap: 8px;">
+                  <input type="checkbox" id="chkFvgAllowSrInsideOpp">
+                  <span style="font-weight: 600;">S/R Entry di FVG Lawan</span>
+                </label>
+                <button type="button" class="help-tip-btn" data-tip="Default mati sesuai panduan: jangan BUY di dalam box BEAR FVG atau SELL di dalam box BULL FVG." aria-label="Tips S/R Inside FVG Lawan" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+              </div>
             </div>
           </div>
         </div>
