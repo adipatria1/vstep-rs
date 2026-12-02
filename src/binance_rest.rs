@@ -36,7 +36,85 @@ pub struct SymbolInfo {
     pub tick: String,
     pub step: String,
     pub min_qty: f64,
+    pub max_qty: f64,
+    pub max_market_qty: f64,
     pub min_notional: f64,
+}
+
+pub fn parse_symbol_info_filters(filters: &[Value]) -> Option<SymbolInfo> {
+    let mut tick = None;
+    let mut step = None;
+    let mut min_qty = None;
+    let mut lot_max_qty: Option<f64> = None;
+    let mut mkt_max_qty: Option<f64> = None;
+    let mut min_notional = 5.0_f64;
+
+    for f in filters {
+        let ftype = f.get("filterType").and_then(|v| v.as_str()).unwrap_or("");
+        match ftype {
+            "PRICE_FILTER" => {
+                tick = f.get("tickSize").and_then(|v| v.as_str()).map(String::from);
+            }
+            "LOT_SIZE" => {
+                step = f.get("stepSize").and_then(|v| v.as_str()).map(String::from);
+                min_qty = f
+                    .get("minQty")
+                    .and_then(|v| v.as_str())
+                    .and_then(|x| x.parse::<f64>().ok());
+                if let Some(mx) = f
+                    .get("maxQty")
+                    .and_then(|v| v.as_str())
+                    .and_then(|x| x.parse::<f64>().ok())
+                    .filter(|&x| x > 0.0)
+                {
+                    lot_max_qty = Some(mx);
+                }
+            }
+            "MARKET_LOT_SIZE" => {
+                if step.is_none() {
+                    step = f.get("stepSize").and_then(|v| v.as_str()).map(String::from);
+                }
+                if let Some(mx) = f
+                    .get("maxQty")
+                    .and_then(|v| v.as_str())
+                    .and_then(|x| x.parse::<f64>().ok())
+                    .filter(|&x| x > 0.0)
+                {
+                    mkt_max_qty = Some(mx);
+                }
+            }
+            "MIN_NOTIONAL" => {
+                if let Some(n) = f
+                    .get("notional")
+                    .and_then(|v| v.as_str())
+                    .and_then(|x| x.parse::<f64>().ok())
+                {
+                    min_notional = n;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let (Some(tick), Some(step), Some(min_qty)) = (tick, step, min_qty) else {
+        return None;
+    };
+    let max_qty = lot_max_qty.unwrap_or(f64::INFINITY);
+    let max_market_qty = match (lot_max_qty, mkt_max_qty) {
+        (Some(a), Some(b)) => a.min(b),
+        (None, Some(b)) => b,
+        (Some(a), None) => a,
+        (None, None) => f64::INFINITY,
+    };
+
+    Some(SymbolInfo {
+        tick,
+        step,
+        min_qty,
+        max_qty,
+        max_market_qty,
+        min_notional,
+    })
 }
 
 #[derive(Clone, Debug)]
@@ -211,47 +289,10 @@ impl BinanceClient {
                 if !wanted.contains(sym) || status != "TRADING" {
                     continue;
                 }
-                let mut tick = None;
-                let mut step = None;
-                let mut min_qty = None;
-                let mut min_notional = 5.0_f64;
                 if let Some(filters) = s.get("filters").and_then(|v| v.as_array()) {
-                    for f in filters {
-                        let ftype = f.get("filterType").and_then(|v| v.as_str()).unwrap_or("");
-                        match ftype {
-                            "PRICE_FILTER" => {
-                                tick = f.get("tickSize").and_then(|v| v.as_str()).map(String::from);
-                            }
-                            "LOT_SIZE" => {
-                                step = f.get("stepSize").and_then(|v| v.as_str()).map(String::from);
-                                min_qty = f
-                                    .get("minQty")
-                                    .and_then(|v| v.as_str())
-                                    .and_then(|x| x.parse::<f64>().ok());
-                            }
-                            "MIN_NOTIONAL" => {
-                                if let Some(n) = f
-                                    .get("notional")
-                                    .and_then(|v| v.as_str())
-                                    .and_then(|x| x.parse::<f64>().ok())
-                                {
-                                    min_notional = n;
-                                }
-                            }
-                            _ => {}
-                        }
+                    if let Some(info) = parse_symbol_info_filters(filters) {
+                        out.insert(sym.to_string(), info);
                     }
-                }
-                if let (Some(tick), Some(step), Some(min_qty)) = (tick, step, min_qty) {
-                    out.insert(
-                        sym.to_string(),
-                        SymbolInfo {
-                            tick,
-                            step,
-                            min_qty,
-                            min_notional,
-                        },
-                    );
                 }
             }
         }
@@ -408,5 +449,22 @@ mod tests {
             sig,
             "3c661234138461fcc7a7d8746c6558c9842d4e10870d2ecbedf7777cad694af9"
         );
+    }
+
+    #[test]
+    fn test_parse_symbol_info_parses_market_lot_size_max_qty() {
+        let filters = serde_json::json!([
+            {"filterType": "PRICE_FILTER", "tickSize": "0.000001"},
+            {"filterType": "LOT_SIZE", "minQty": "1", "maxQty": "10000000", "stepSize": "1"},
+            {"filterType": "MARKET_LOT_SIZE", "minQty": "1", "maxQty": "100000", "stepSize": "1"},
+            {"filterType": "MIN_NOTIONAL", "notional": "5"}
+        ]);
+        let info = parse_symbol_info_filters(filters.as_array().unwrap()).unwrap();
+        assert_eq!(info.tick, "0.000001");
+        assert_eq!(info.step, "1");
+        assert_eq!(info.min_qty, 1.0);
+        assert_eq!(info.max_qty, 10_000_000.0);
+        assert_eq!(info.max_market_qty, 100_000.0);
+        assert_eq!(info.min_notional, 5.0);
     }
 }

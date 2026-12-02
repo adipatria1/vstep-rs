@@ -1738,6 +1738,8 @@ mod tests {
             tick: "0.01".into(),
             step: "0.001".into(),
             min_qty: 0.001,
+            max_qty: 1000.0,
+            max_market_qty: 120.0,
             min_notional: 5.0,
         };
         let mut eng = VolStepEngine::new("BTCUSDT", "Anchor", "Stdev", 200, 4.0, "1m", 100, 1.0, 20, 0.6);
@@ -1768,6 +1770,8 @@ mod tests {
             tick: "0.01".into(),
             step: "0.001".into(),
             min_qty: 0.001,
+            max_qty: 1000.0,
+            max_market_qty: 120.0,
             min_notional: 5.0,
         };
         let mut eng = VolStepEngine::new("BTCUSDT", "Anchor", "ATR", 200, 4.0, "3m", 100, 1.0, 20, 0.6);

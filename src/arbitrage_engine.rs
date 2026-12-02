@@ -1458,11 +1458,15 @@ impl PairArbTrader {
             if !(leg_margin > MIN_LEG_MARGIN_USDT && notional_per_leg >= self.common_min_notional) {
                 return None;
             }
-            let qf = quantize_f64(
+            let max_common = self.usdc_info.max_market_qty.min(self.usdt_info.max_market_qty);
+            let mut qf = quantize_f64(
                 notional_per_leg / ref_px_a,
                 &self.common_step,
                 RoundingStrategy::ToZero,
             );
+            if max_common.is_finite() && max_common > 0.0 && qf > max_common {
+                qf = quantize_f64(max_common, &self.common_step, RoundingStrategy::ToZero);
+            }
             if qf < self.common_min_qty || (qf * ref_px_a) < self.common_min_notional {
                 return None;
             }
@@ -1485,8 +1489,14 @@ impl PairArbTrader {
         {
             return None;
         }
-        let qa_f = quantize_f64(not_a / ref_px_a, &self.usdc_info.step, RoundingStrategy::ToZero);
-        let qb_f = quantize_f64(not_b / ref_px_b, &self.usdt_info.step, RoundingStrategy::ToZero);
+        let mut qa_f = quantize_f64(not_a / ref_px_a, &self.usdc_info.step, RoundingStrategy::ToZero);
+        let mut qb_f = quantize_f64(not_b / ref_px_b, &self.usdt_info.step, RoundingStrategy::ToZero);
+        if self.usdc_info.max_market_qty.is_finite() && self.usdc_info.max_market_qty > 0.0 && qa_f > self.usdc_info.max_market_qty {
+            qa_f = quantize_f64(self.usdc_info.max_market_qty, &self.usdc_info.step, RoundingStrategy::ToZero);
+        }
+        if self.usdt_info.max_market_qty.is_finite() && self.usdt_info.max_market_qty > 0.0 && qb_f > self.usdt_info.max_market_qty {
+            qb_f = quantize_f64(self.usdt_info.max_market_qty, &self.usdt_info.step, RoundingStrategy::ToZero);
+        }
         if qa_f < self.usdc_info.min_qty
             || qb_f < self.usdt_info.min_qty
             || (qa_f * ref_px_a) < min_not_a

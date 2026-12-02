@@ -1015,7 +1015,21 @@ impl SymbolTrader {
                 return None;
             }
         }
-        let qty = quantize_f64(notional / close_p, &self.info.step, RoundingStrategy::ToZero);
+        let mut qty = quantize_f64(notional / close_p, &self.info.step, RoundingStrategy::ToZero);
+        let max_mkt = self.info.max_market_qty;
+        if max_mkt.is_finite() && max_mkt > 0.0 && qty > max_mkt {
+            let capped = quantize_f64(max_mkt, &self.info.step, RoundingStrategy::ToZero);
+            self.push_log(
+                format!(
+                    "⚠️ {} step {} qty {} melebihi max MARKET_LOT_SIZE ({}) -> otomatis cap ke {} (~${:.2})",
+                    self.sym, tag, qty, max_mkt, capped, capped * close_p
+                ),
+                "yellow",
+                "warning",
+            )
+            .await;
+            qty = capped;
+        }
         if qty < self.info.min_qty || (qty * close_p) < self.info.min_notional {
             self.push_log(
                 format!("{} step {} skip: qty/notional di bawah minimum", self.sym, tag),
@@ -2137,7 +2151,7 @@ impl SymbolTrader {
         // Smart Limit trailing exit
         let is_trail_exit = matches!(
             why,
-            "trail" | "hyb_runner" | "tp_be" | "aq_floor" | "aq_flow"
+            "trail" | "atr_wide_trail" | "hyb_runner" | "tp_be" | "aq_floor" | "aq_flow"
         ) || why.starts_with("StepTrail");
         let timeout_sec = self.cfg.trail_limit_timeout_sec;
         let mut exit_suffix = "";
@@ -2351,50 +2365,70 @@ impl SymbolTrader {
             }
         }
 
-        let params = self.order_params(close_side, qty, ps, true);
-        let mut resp: Option<Value> = None;
-        for attempt in 0..3 {
-            match self.client.request(Method::POST, "/fapi/v1/order", &params, true).await {
-                Ok(v) => {
-                    resp = Some(v);
-                    break;
-                }
-                Err(exc) => {
-                    let flat = self.leg_amt(ps).await.is_ok_and(|a| a == 0.0);
-                    if flat {
-                        if let Some(dl) = self.inner.write().await.legs.remove(ps) {
-                            let this = Arc::clone(self);
-                            tokio::spawn(async move {
-                                this.finalize_leg(dl, pre_filled_oid, None).await;
-                            });
-                        }
-                        return true;
+        let max_mkt = self.info.max_market_qty;
+        let chunk_cap = if max_mkt.is_finite() && max_mkt > 0.0 {
+            quantize_f64(max_mkt, &self.info.step, RoundingStrategy::ToZero).max(self.info.min_qty)
+        } else {
+            qty
+        };
+        let mut rem_close = qty;
+        let mut last_resp: Option<Value> = None;
+        while rem_close > 0.0 {
+            let slice_q = if rem_close > chunk_cap {
+                chunk_cap
+            } else {
+                rem_close
+            };
+            let params = self.order_params(close_side, slice_q, ps, true);
+            let mut slice_resp: Option<Value> = None;
+            for attempt in 0..3 {
+                match self.client.request(Method::POST, "/fapi/v1/order", &params, true).await {
+                    Ok(v) => {
+                        slice_resp = Some(v);
+                        break;
                     }
-                    if attempt == 2 {
-                        self.push_log(
-                            format!(
-                                "{} {} gagal ditutup: {}",
-                                self.sym,
-                                leg_snap.tag(&self.cfg),
-                                exc.msg
-                            ),
-                            "bright_red",
-                            "error",
-                        )
-                        .await;
-                        if let Some(l) = self.inner.write().await.legs.get_mut(ps) {
-                            l.in_close_routine = false;
-                            l.closing = false;
+                    Err(exc) => {
+                        let flat = self.leg_amt(ps).await.is_ok_and(|a| a == 0.0);
+                        if flat {
+                            if let Some(dl) = self.inner.write().await.legs.remove(ps) {
+                                let this = Arc::clone(self);
+                                tokio::spawn(async move {
+                                    this.finalize_leg(dl, pre_filled_oid, None).await;
+                                });
+                            }
+                            return true;
                         }
-                        Box::pin(self.place_protection(ps, false)).await;
-                        return false;
+                        if attempt == 2 {
+                            self.push_log(
+                                format!(
+                                    "{} {} gagal ditutup: {}",
+                                    self.sym,
+                                    leg_snap.tag(&self.cfg),
+                                    exc.msg
+                                ),
+                                "bright_red",
+                                "error",
+                            )
+                            .await;
+                            if let Some(l) = self.inner.write().await.legs.get_mut(ps) {
+                                l.in_close_routine = false;
+                                l.closing = false;
+                            }
+                            Box::pin(self.place_protection(ps, false)).await;
+                            return false;
+                        }
+                        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
                     }
-                    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
                 }
+            }
+            last_resp = slice_resp;
+            rem_close = quantize_f64((rem_close - slice_q).max(0.0), &self.info.step, RoundingStrategy::ToZero);
+            if rem_close < self.info.min_qty {
+                break;
             }
         }
 
-        let resp_val = resp.unwrap_or(Value::Null);
+        let resp_val = last_resp.unwrap_or(Value::Null);
         let oid = match self.wait_fill(resp_val.clone()).await {
             Ok((o, _, _)) => Some(o),
             Err(_) => parse_val_i64(resp_val.get("orderId")),
