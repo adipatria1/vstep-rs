@@ -1455,7 +1455,7 @@ impl PairArbTrader {
         if strat != "cross_pair_ols" {
             let leg_margin = pair_margin * 0.5;
             let notional_per_leg = leg_margin * lev_f;
-            if !(leg_margin > MIN_LEG_MARGIN_USDT && notional_per_leg >= self.common_min_notional) {
+            if !(leg_margin >= MIN_LEG_MARGIN_USDT && notional_per_leg >= self.common_min_notional) {
                 return None;
             }
             let max_common = self.usdc_info.max_market_qty.min(self.usdt_info.max_market_qty);
@@ -1482,8 +1482,8 @@ impl PairArbTrader {
         let not_b = m_b * lev_f;
         let min_not_a = self.usdc_info.min_notional.max(MIN_LEG_NOTIONAL_USDT);
         let min_not_b = self.usdt_info.min_notional.max(MIN_LEG_NOTIONAL_USDT);
-        if !(m_a > MIN_LEG_MARGIN_USDT
-            && m_b > MIN_LEG_MARGIN_USDT
+        if !(m_a >= MIN_LEG_MARGIN_USDT
+            && m_b >= MIN_LEG_MARGIN_USDT
             && not_a >= min_not_a
             && not_b >= min_not_b)
         {

@@ -986,11 +986,12 @@ impl SymbolTrader {
             wallet * pct
         };
         let notional = margin * (self.lev as f64);
-        if !(margin > MIN_LEG_MARGIN_USDT && notional >= MIN_LEG_NOTIONAL_USDT) {
+        let min_not = self.info.min_notional.max(MIN_LEG_NOTIONAL_USDT);
+        if !(margin >= MIN_LEG_MARGIN_USDT && notional >= min_not) {
             self.push_log(
                 format!(
-                    "{} step {} skip: margin {:.2} / notional {:.2} terlalu kecil",
-                    self.sym, tag, margin, notional
+                    "{} step {} skip: margin {:.2} / notional {:.2} terlalu kecil (min notional {:.2})",
+                    self.sym, tag, margin, notional, min_not
                 ),
                 "yellow",
                 "warning",

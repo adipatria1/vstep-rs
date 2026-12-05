@@ -9,7 +9,7 @@ use crate::state::{dstr, now_ms, quantize, FundingEntry};
 use crate::volstep_engine::VolStepEngine;
 
 pub const HEDGE_MAX_MARGIN_PCT: f64 = 0.45;
-pub const MIN_LEG_MARGIN_USDT: f64 = 1.0;
+pub const MIN_LEG_MARGIN_USDT: f64 = 0.05;
 pub const MIN_LEG_NOTIONAL_USDT: f64 = 5.0;
 
 pub fn is_aq_strategy(strat: &str) -> bool {
@@ -1812,5 +1812,14 @@ mod tests {
         eval_trail_tick("BTCUSDT", &cfg, &info, &mut eng, &mut legs, 100.5, None, None, &mut logs, &mut closes, &mut tps);
         assert_eq!(closes.len(), 1);
         assert_eq!(closes[0].why, "max_hold");
+    }
+
+    #[test]
+    fn test_small_margin_high_leverage_allowed() {
+        let margin = 0.30_f64;
+        let lev = 50.0_f64;
+        let notional = margin * lev;
+        assert!(margin >= MIN_LEG_MARGIN_USDT);
+        assert!(notional >= MIN_LEG_NOTIONAL_USDT);
     }
 }
