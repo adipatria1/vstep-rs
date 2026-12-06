@@ -191,11 +191,16 @@ function switchCoinMode(mode) {
   } else if (mode === "top_losers") {
     cmTip = "Otomatis memantau 10 koin dengan penurunan terdalam 24h di Binance Futures.";
   } else if (mode === "top_gainers_losers") {
-    cmTip = "Otomatis memantau gabungan 5 Top Gainers + 5 Top Losers (Total 10 koin teraktif).";
+    cmTip = "Otomatis memantau gabungan 10 Top Gainers + 10 Top Losers (Total 20 koin).";
   }
   if (typeof setHelpTip === "function") {
     setHelpTip("tipCoinMode", cmTip);
   }
+}
+
+function toggleGlobalCoinGuard(on) {
+  const wrap = document.getElementById("secCoinGuardInputs");
+  if (wrap) wrap.style.display = on ? "" : "none";
 }
 
 
@@ -699,6 +704,14 @@ async function openSettings() {
     if (chkLiveCut) {
       chkLiveCut.checked = currentConfig.live_sr_cut_loss !== undefined ? !!currentConfig.live_sr_cut_loss : true;
     }
+    const coinGuardOn = !!currentConfig.coin_guard_enabled;
+    const chkCoinGuard = document.getElementById("chkCoinGuardEnabled");
+    if (chkCoinGuard) chkCoinGuard.checked = coinGuardOn;
+    toggleGlobalCoinGuard(coinGuardOn);
+    const cfgCgDd = document.getElementById("cfgCoinGuardMaxDdMult");
+    if (cfgCgDd) cfgCgDd.value = currentConfig.coin_guard_max_dd_mult !== undefined ? currentConfig.coin_guard_max_dd_mult : 2.0;
+    const cfgCgStreak = document.getElementById("cfgCoinGuardLossStreak");
+    if (cfgCgStreak) cfgCgStreak.value = currentConfig.coin_guard_loss_streak !== undefined ? currentConfig.coin_guard_loss_streak : 3;
 
     const execModeVal = (currentConfig.trail_exec_mode || "market").toLowerCase();
     const selExecMode = document.getElementById("cfgTrailExecMode");
@@ -1101,6 +1114,15 @@ async function saveSettingsForm() {
     funding_close_sec: parseInt(document.getElementById("cfgFundingCloseSec")?.value, 10) || 25,
     funding_settle_wait_sec: parseInt(document.getElementById("cfgFundingSettleWaitSec")?.value, 10) || 15,
     live_sr_cut_loss: document.getElementById("chkLiveSrCutLoss") ? document.getElementById("chkLiveSrCutLoss").checked : true,
+    coin_guard_enabled: document.getElementById("chkCoinGuardEnabled") ? document.getElementById("chkCoinGuardEnabled").checked : false,
+    coin_guard_max_dd_mult: (() => {
+      const v = parseFloat(document.getElementById("cfgCoinGuardMaxDdMult")?.value);
+      return Number.isNaN(v) ? 2.0 : Math.max(0, v);
+    })(),
+    coin_guard_loss_streak: (() => {
+      const v = parseInt(document.getElementById("cfgCoinGuardLossStreak")?.value, 10);
+      return Number.isNaN(v) ? 3 : Math.max(0, v);
+    })(),
     trail_exec_mode: document.getElementById("cfgTrailExecMode")?.value || "market",
     trail_limit_timeout_sec: (() => {
       const v = parseFloat(document.getElementById("cfgTrailLimitTimeout")?.value);

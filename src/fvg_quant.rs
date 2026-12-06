@@ -782,6 +782,16 @@ pub async fn scan_top_symbols(
     mode: &str,
     limit: usize,
 ) -> Vec<String> {
+    scan_top_symbols_with_filter(http, mode, limit, 3_000_000.0, None).await
+}
+
+pub async fn scan_top_symbols_with_filter(
+    http: &reqwest::Client,
+    mode: &str,
+    limit: usize,
+    min_vol_usd: f64,
+    banned: Option<&HashSet<String>>,
+) -> Vec<String> {
     let lim = limit.max(1);
     let Ok(resp) = http
         .get(FAPI_TICKER_24HR_URL)
@@ -806,8 +816,11 @@ pub async fn scan_top_symbols(
             if !is_valid_usdt_futures_sym(&sym) {
                 return None;
             }
+            if banned.is_some_and(|b| b.contains(&sym)) {
+                return None;
+            }
             let qvol = parse_f64_field(obj.get("quoteVolume"));
-            if qvol < 3_000_000.0 {
+            if qvol < min_vol_usd.max(0.0) {
                 return None;
             }
             let chg = parse_f64_field(obj.get("priceChangePercent"));

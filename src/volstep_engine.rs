@@ -292,6 +292,23 @@ impl VolStepEngine {
         }
     }
 
+    pub fn set_book_spread_bp(&mut self, bid: f64, ask: f64) {
+        if bid > 0.0 && ask >= bid {
+            let mid = 0.5 * (bid + ask);
+            if mid > 0.0 {
+                let sp = ((ask - bid) / mid * 10_000.0).min(100.0);
+                self.last_spread_bp = sp;
+                if self.cur_bar_spread_bps.len() < 256 {
+                    self.cur_bar_spread_bps.push(sp);
+                }
+            }
+        }
+    }
+
+    pub fn live_liq_usd(&self) -> f64 {
+        self.cur_bar_liq_buy_usd + self.cur_bar_liq_sell_usd
+    }
+
     pub fn set_last_bar_oi(&mut self, oi_val: f64) {
         if oi_val > 0.0 && oi_val.is_finite() {
             if let Some(last) = self.closed_ml_bars.back_mut() {
@@ -793,10 +810,14 @@ impl VolStepEngine {
         if let (Some(prev_px), Some(prev_buy)) = (self.last_tick_px, self.last_tick_is_buy) {
             if prev_buy != is_buy && prev_px > 0.0 {
                 let sp = ((price - prev_px).abs() / price * 10_000.0).min(40.0);
-                if self.cur_bar_spread_bps.len() < 256 {
-                    self.cur_bar_spread_bps.push(sp);
+                if sp > 0.0 {
+                    if self.cur_bar_spread_bps.len() < 256 {
+                        self.cur_bar_spread_bps.push(sp);
+                    }
+                    if self.last_spread_bp <= 0.0 {
+                        self.last_spread_bp = sp;
+                    }
                 }
-                self.last_spread_bp = sp;
             }
         }
         self.last_tick_px = Some(price);

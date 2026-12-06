@@ -18,7 +18,7 @@ use crate::binance_rest::BinanceClient;
 use crate::config::{parse_arb_stat_pairs, resolve_max_loss_usd, BotConfig};
 use crate::fvg_quant::{
     evaluate_fvg_er_coin, scan_all_coin_shortlist_with_rest_fallback, scan_fvg_er_candidates,
-    scan_top_symbols,
+    scan_top_symbols_with_filter,
 };
 use crate::market_workers::{
     account_loop, fast_close_and_fallback_worker, fetch_funding_info, fetch_open_interest_info,
@@ -269,6 +269,10 @@ fn build_global_strat_cfg(
         scalp_min_coin_pf: cfg.scalp_min_coin_pf.clamp(0.0, 5.0),
         scalp_coin_max_dd_mult: cfg.scalp_coin_max_dd_mult.clamp(0.0, 20.0),
         scalp_scan_all_coins: cfg.scalp_scan_all_coins,
+        coin_guard_enabled: cfg.coin_guard_enabled,
+        coin_guard_max_dd_mult: cfg.coin_guard_max_dd_mult.clamp(0.0, 20.0),
+        coin_guard_loss_streak: cfg.coin_guard_loss_streak.min(20),
+        coin_guard_scanner_mode: !coin_mode.eq_ignore_ascii_case("manual"),
     }
 }
 
@@ -334,6 +338,9 @@ fn apply_coin_override_strat(
     if let Some(v) = ov_f64(ov, "scalp_min_coin_pf") { s.scalp_min_coin_pf = v.clamp(0.0, 5.0); }
     if let Some(v) = ov_f64(ov, "scalp_coin_max_dd_mult") { s.scalp_coin_max_dd_mult = v.clamp(0.0, 20.0); }
     if let Some(v) = ov_bool(ov, "scalp_scan_all_coins") { s.scalp_scan_all_coins = v; }
+    if let Some(v) = ov_bool(ov, "coin_guard_enabled") { s.coin_guard_enabled = v; }
+    if let Some(v) = ov_f64(ov, "coin_guard_max_dd_mult") { s.coin_guard_max_dd_mult = v.clamp(0.0, 20.0); }
+    if let Some(v) = ov_usize(ov, "coin_guard_loss_streak") { s.coin_guard_loss_streak = v.min(20); }
     if let Some(sm) = ov_str(ov, "sr_shift_mode") {
         if sm.eq_ignore_ascii_case("prior") || sm.eq_ignore_ascii_case("current") {
             s.sr_shift_mode = sm.to_ascii_lowercase();
@@ -994,6 +1001,7 @@ impl BotRunner {
             }
 
             if is_atr_scalp_mode && coin_mode != "manual" {
+                let pool_lim = scanner_limit_for_mode(&coin_mode, true, is_atr_wide_mode, max_active_coins);
                 let tmp_strat = build_global_strat_cfg(
                     &cfg,
                     is_live,
@@ -1011,7 +1019,7 @@ impl BotRunner {
                         &tmp_iv,
                         "Anchor",
                         "ATR",
-                        20,
+                        pool_lim,
                         &mut kline_cache,
                         None,
                     )
@@ -1033,17 +1041,12 @@ impl BotRunner {
                     "cyan",
                     "info",
                 );
-                let scan_lim = if is_atr_scalp_mode {
-                    20
-                } else if is_atr_wide_mode && max_active_coins > 0 {
-                    max_active_coins.clamp(1, 20)
-                } else {
-                    10
-                };
+                let scan_lim = scanner_limit_for_mode(&coin_mode, is_atr_scalp_mode, is_atr_wide_mode, max_active_coins);
+                let min_vol = if cfg.coin_guard_enabled { 10_000_000.0 } else { 3_000_000.0 };
                 let scanned = if coin_mode == "all_coins" {
                     scan_all_coin_shortlist_with_rest_fallback(&self.http, &self.ctx, 12.0, scan_lim).await
                 } else {
-                    scan_top_symbols(&self.http, &coin_mode, scan_lim).await
+                    scan_top_symbols_with_filter(&self.http, &coin_mode, scan_lim, min_vol, None).await
                 };
                 if !scanned.is_empty() {
                     symbols = scanned;
@@ -1495,6 +1498,7 @@ impl BotRunner {
                 .abort_handle(),
             );
         }
+        self.refresh_heatmap_snapshot(&global_strat, Some(&registry), None).await;
         handles.push(
             tokio::spawn(Arc::clone(self).heatmap_refresh_worker(
                 global_strat.clone(),
@@ -1560,6 +1564,7 @@ impl BotRunner {
     ) {
         let oi_deltas: HashMap<String, f64>;
         let muted_syms: HashSet<String>;
+        let liq_5m_map: HashMap<String, f64>;
         {
             let cur_t = now_ms();
             let c = self.ctx.read().await;
@@ -1568,6 +1573,12 @@ impl BotRunner {
                 .scalp_coin_muted_until
                 .iter()
                 .filter_map(|(k, &until)| if until > cur_t { Some(k.clone()) } else { None })
+                .chain(c.coin_banned_session.iter().cloned())
+                .collect();
+            liq_5m_map = c
+                .all_coin_ticks
+                .iter()
+                .map(|(k, v)| (k.clone(), v.burst_15m_metrics(cur_t).2))
                 .collect();
         }
 
@@ -1579,6 +1590,7 @@ impl BotRunner {
             step_vv: f64,
             oi_d: f64,
             spread_fb: f64,
+            live_liq: f64,
         }
 
         fn bars_per_day(iv: &str) -> usize {
@@ -1616,6 +1628,7 @@ impl BotRunner {
                     step_vv: e.confirmed_vol_value.or(e.live_vol_value).unwrap_or(0.0),
                     oi_d: *oi_deltas.get(sym).unwrap_or(&0.0),
                     spread_fb: e.last_spread_bp,
+                    live_liq: e.live_liq_usd().max(*liq_5m_map.get(sym).unwrap_or(&0.0)),
                 });
             }
         } else if let Some(reg) = registry {
@@ -1638,6 +1651,7 @@ impl BotRunner {
                     step_vv: e.confirmed_vol_value.or(e.live_vol_value).unwrap_or(0.0),
                     oi_d: *oi_deltas.get(&s.sym).unwrap_or(&0.0),
                     spread_fb: e.last_spread_bp,
+                    live_liq: e.live_liq_usd().max(*liq_5m_map.get(&s.sym).unwrap_or(&0.0)),
                 });
             }
         }
@@ -1645,7 +1659,7 @@ impl BotRunner {
         if snaps.is_empty() {
             return;
         }
-        let refs: Vec<(&str, f64, f64, &[MlBar], f64, f64, f64)> = snaps
+        let refs: Vec<(&str, f64, f64, &[MlBar], f64, f64, f64, f64)> = snaps
             .iter()
             .map(|s| {
                 (
@@ -1656,6 +1670,7 @@ impl BotRunner {
                     s.step_vv,
                     s.oi_d,
                     s.spread_fb,
+                    s.live_liq,
                 )
             })
             .collect();
@@ -1692,16 +1707,7 @@ impl BotRunner {
         kline_cache: &mut HashMap<String, Vec<Value>>,
         registry: Option<&SharedMarketRegistry>,
     ) -> Vec<String> {
-        let shortlist = if coin_mode == "all_coins" || strat.scalp_scan_all_coins {
-            scan_all_coin_shortlist_with_rest_fallback(&self.http, &self.ctx, 12.0, 35).await
-        } else {
-            scan_top_symbols(&self.http, coin_mode, 35).await
-        };
-        if shortlist.is_empty() {
-            return Vec::new();
-        }
-
-        let (muted_syms, used_w) = {
+        let (muted_syms, banned_syms, used_w) = {
             let cur_t = now_ms();
             let c = self.ctx.read().await;
             let mut m = HashSet::new();
@@ -1710,13 +1716,25 @@ impl BotRunner {
                     m.insert(k.clone());
                 }
             }
-            (m, c.used_weight_1m)
+            (m, c.coin_banned_session.clone(), c.used_weight_1m)
         };
+        let min_vol = if strat.coin_guard_enabled { 10_000_000.0 } else { 3_000_000.0 };
+        let shortlist = if coin_mode == "all_coins" {
+            scan_all_coin_shortlist_with_rest_fallback(&self.http, &self.ctx, 12.0, 35).await
+        } else {
+            scan_top_symbols_with_filter(&self.http, coin_mode, pool_size.max(1), min_vol, Some(&banned_syms)).await
+        };
+        if shortlist.is_empty() {
+            return Vec::new();
+        }
 
         let mut incumbent_bars: HashMap<String, Vec<MlBar>> = HashMap::new();
         if let Some(reg) = registry {
             let slots: Vec<MarketSlot> = reg.read().await.values().cloned().collect();
             for s in slots {
+                if banned_syms.contains(&s.sym) && s.trader.inner.read().await.legs.is_empty() {
+                    continue;
+                }
                 let e = s.eng.read().await;
                 let bv: Vec<MlBar> = e.closed_ml_bars.iter().copied().collect();
                 if !bv.is_empty() {
@@ -1733,18 +1751,16 @@ impl BotRunner {
             }
         }
         for s in shortlist {
-            if seen.insert(s.clone()) {
+            if !banned_syms.contains(&s) && seen.insert(s.clone()) {
                 candidates_order.push(s);
             }
         }
 
-        let mut scored: Vec<(String, f64, bool, f64, f64)> = Vec::new();
+        // (sym, eligible, score, coin_pf, coin_wr_pct)
+        let mut scored: Vec<(String, bool, f64, f64, f64)> = Vec::new();
         let mut rej_cnt = 0usize;
         for sym in &candidates_order {
-            if strat.scalp_anti_destroyer && muted_syms.contains(sym) {
-                rej_cnt += 1;
-                continue;
-            }
+            let is_muted = strat.scalp_anti_destroyer && muted_syms.contains(sym);
             let is_incumbent = incumbent_bars.contains_key(sym);
             let bars = if let Some(bv) = incumbent_bars.get(sym) {
                 bv.clone()
@@ -1801,13 +1817,13 @@ impl BotRunner {
                     || (strat.scalp_max_step_bp > 0.0 && cq.step_bp > strat.scalp_max_step_bp)
                     || (strat.scalp_max_atr_bp > 0.0 && cq.atr14_bp > strat.scalp_max_atr_bp)
                     || (strat.scalp_min_coin_pf > 0.0 && cq.valid_signals >= 4 && cq.coin_pf < strat.scalp_min_coin_pf));
-            if bad_anti {
+            let is_eligible = !is_muted && !bad_anti;
+            if !is_eligible {
                 rej_cnt += 1;
-                continue;
             }
-            // Hysteresis bonus keeps healthy active coins unless a candidate is meaningfully stronger
+            // Keep eligible (OK) coins ahead of SKIP runner-ups so Heatmap stays full without bypassing entry gates
             let hyst_bonus = if is_incumbent { 0.20 } else { 0.0 };
-            scored.push((sym.clone(), cq.quality_score + hyst_bonus, is_incumbent, cq.coin_pf, cq.coin_wr_pct));
+            scored.push((sym.clone(), is_eligible, cq.quality_score + hyst_bonus, cq.coin_pf, cq.coin_wr_pct));
         }
 
         if kline_cache.len() > 80 {
@@ -1815,18 +1831,24 @@ impl BotRunner {
             kline_cache.retain(|k, _| keep.contains(k));
         }
 
-        scored.sort_by(|a, b| b.1.total_cmp(&a.1));
+        scored.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| b.2.total_cmp(&a.2)));
         let selected: Vec<String> = scored.iter().take(pool_size.max(1)).map(|x| x.0.clone()).collect();
+        let ok_selected = scored.iter().take(pool_size.max(1)).filter(|x| x.1).count();
         let top_prev: Vec<String> = scored
             .iter()
             .take(4)
-            .map(|x| format!("{}(PF{:.2}/WR{:.0}%)", x.0, x.3, x.4))
+            .map(|x| {
+                let tag = if x.1 { "" } else { " SKIP" };
+                format!("{}(PF{:.2}/WR{:.0}%{})", x.0, x.3, x.4, tag)
+            })
             .collect();
         self.ctx.write().await.add_log(
             format!(
-                "🔎 All-Coin Screener (ATR-Scalp): {} dievaluasi | {} ditolak Anti-Perusak | Top: {}",
+                "🔎 Screener (ATR-Scalp): {} dievaluasi | {} lolos OK, {} SKIP Anti-Perusak (Pool Heatmap: {}) | Top: {}",
                 candidates_order.len(),
+                ok_selected,
                 rej_cnt,
+                selected.len(),
                 top_prev.join(", ")
             ),
             "cyan",
@@ -2039,12 +2061,16 @@ impl BotRunner {
         let wait_sec = (rescan_min * 60.0).max(60.0) as u64;
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(wait_sec)).await;
+            let banned_syms = self.ctx.read().await.coin_banned_session.clone();
             let scanned = if is_fvg_er {
                 let manual_syms: Vec<String> = parse_csv_upper(&cfg.fvg_manual_symbols)
                     .into_iter()
                     .map(ensure_usdt_suffix)
                     .collect();
-                let excl_syms: HashSet<String> = parse_csv_upper(&cfg.fvg_exclude_symbols).into_iter().collect();
+                let mut excl_syms: HashSet<String> = parse_csv_upper(&cfg.fvg_exclude_symbols).into_iter().collect();
+                if global_strat.coin_guard_enabled {
+                    excl_syms.extend(banned_syms.iter().cloned());
+                }
                 scan_fvg_er_candidates(
                     &self.http,
                     &coin_mode,
@@ -2059,6 +2085,7 @@ impl BotRunner {
                 .map(|r| r.symbol)
                 .collect()
             } else if is_atr_scalp_mode && coin_mode != "manual" {
+                let pool_lim = scanner_limit_for_mode(&coin_mode, true, is_atr_wide_mode, global_strat.max_active_coins);
                 self.select_atr_scalp_pool(
                     &cfg,
                     &global_strat,
@@ -2066,23 +2093,24 @@ impl BotRunner {
                     &interval,
                     &line_mode,
                     &vol_type,
-                    20,
+                    pool_lim,
                     &mut kline_cache,
                     Some(&registry),
                 )
                 .await
             } else {
-                let lim = if is_atr_scalp_mode {
-                    20
-                } else if is_atr_wide_mode && global_strat.max_active_coins > 0 {
-                    global_strat.max_active_coins.clamp(1, 20)
-                } else {
-                    10
-                };
+                let lim = scanner_limit_for_mode(&coin_mode, is_atr_scalp_mode, is_atr_wide_mode, global_strat.max_active_coins);
+                let min_vol = if global_strat.coin_guard_enabled { 10_000_000.0 } else { 3_000_000.0 };
+                let ban_filter = if global_strat.coin_guard_enabled { Some(&banned_syms) } else { None };
                 if coin_mode == "all_coins" {
-                    scan_all_coin_shortlist_with_rest_fallback(&self.http, &self.ctx, 12.0, lim).await
+                    let mut list = scan_all_coin_shortlist_with_rest_fallback(&self.http, &self.ctx, 12.0, lim + banned_syms.len()).await;
+                    if global_strat.coin_guard_enabled && !banned_syms.is_empty() {
+                        list.retain(|s| !banned_syms.contains(s));
+                    }
+                    list.truncate(lim);
+                    list
                 } else {
-                    scan_top_symbols(&self.http, &coin_mode, lim).await
+                    scan_top_symbols_with_filter(&self.http, &coin_mode, lim, min_vol, ban_filter).await
                 }
             };
 
@@ -2110,7 +2138,7 @@ impl BotRunner {
             let new_to_add: Vec<String> = scanned.iter().filter(|s| !existing_keys.contains(*s)).cloned().collect();
             let cand_remove: Vec<String> = existing_keys
                 .iter()
-                .filter(|s| !scanned_set.contains(*s) && !protected_syms.contains(*s))
+                .filter(|s| (!scanned_set.contains(*s) || banned_syms.contains(*s)) && !protected_syms.contains(*s))
                 .cloned()
                 .collect();
 
@@ -2552,5 +2580,42 @@ impl BotRunner {
                 }
             }
         }
+    }
+}
+
+/// Computes target scanner pool size so Top 10 Gainers/Losers each scan 10 and combined scans 20.
+pub(crate) fn scanner_limit_for_mode(
+    coin_mode: &str,
+    is_atr_scalp_mode: bool,
+    is_atr_wide_mode: bool,
+    max_active_coins: usize,
+) -> usize {
+    if is_atr_wide_mode && max_active_coins > 0 {
+        max_active_coins.clamp(1, 20)
+    } else if coin_mode == "top_gainers_losers" {
+        20
+    } else if coin_mode == "top_gainers" || coin_mode == "top_losers" {
+        10
+    } else if is_atr_scalp_mode {
+        20
+    } else {
+        10
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::scanner_limit_for_mode;
+
+    #[test]
+    fn test_scanner_limit_for_mode_counts() {
+        assert_eq!(scanner_limit_for_mode("top_gainers", false, false, 2), 10);
+        assert_eq!(scanner_limit_for_mode("top_losers", false, false, 2), 10);
+        assert_eq!(scanner_limit_for_mode("top_gainers_losers", false, false, 2), 20);
+        assert_eq!(scanner_limit_for_mode("top_gainers", true, false, 3), 10);
+        assert_eq!(scanner_limit_for_mode("top_losers", true, false, 3), 10);
+        assert_eq!(scanner_limit_for_mode("top_gainers_losers", true, false, 3), 20);
+        assert_eq!(scanner_limit_for_mode("all_coins", true, false, 3), 20);
+        assert_eq!(scanner_limit_for_mode("top_gainers", false, true, 5), 5);
     }
 }

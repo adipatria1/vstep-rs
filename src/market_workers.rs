@@ -141,6 +141,18 @@ pub async fn fetch_funding_info(
     else {
         return;
     };
+    if let Some(w) = resp
+        .headers()
+        .get("x-mbx-used-weight-1m")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.parse::<u32>().ok())
+    {
+        ctx.write().await.used_weight_1m = w;
+    }
+    if matches!(resp.status().as_u16(), 418 | 429) {
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        return;
+    }
     if !resp.status().is_success() {
         return;
     }
@@ -218,6 +230,9 @@ pub async fn fetch_open_interest_info(
 ) {
     let now = now_ms();
     for sym in symbols {
+        if ctx.read().await.used_weight_1m >= 1500 {
+            break;
+        }
         let s_u = sym.to_ascii_uppercase();
         if let Ok(resp) = http
             .get(FAPI_OPEN_INTEREST_URL)
@@ -226,6 +241,18 @@ pub async fn fetch_open_interest_info(
             .send()
             .await
         {
+            if let Some(w) = resp
+                .headers()
+                .get("x-mbx-used-weight-1m")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|s| s.parse::<u32>().ok())
+            {
+                ctx.write().await.used_weight_1m = w;
+            }
+            if matches!(resp.status().as_u16(), 418 | 429) {
+                tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                break;
+            }
             if resp.status().is_success() {
                 if let Ok(data) = resp.json::<Value>().await {
                     let oi_val = val_f64(data.get("openInterest"));
@@ -281,7 +308,7 @@ pub async fn open_interest_worker(
         if !symbols.is_empty() {
             fetch_open_interest_info(&http, &ctx, &symbols).await;
         }
-        tokio::time::sleep(std::time::Duration::from_secs(8)).await;
+        tokio::time::sleep(std::time::Duration::from_secs(12)).await;
     }
 }
 
@@ -400,6 +427,7 @@ pub async fn websocket_worker(ctx: Arc<RwLock<BotContext>>, registry: SharedMark
                     if !streams.is_empty() {
                         streams.push("!forceOrder@arr".to_string());
                         streams.push("!ticker@arr".to_string());
+                        streams.push("!bookTicker".to_string());
                         let sub = json!({ "method": "SUBSCRIBE", "params": streams, "id": 1 });
                         if write.send(Message::Text(sub.to_string())).await.is_err() {
                             endpoint_idx += 1;
@@ -486,6 +514,17 @@ pub async fn websocket_worker(ctx: Arc<RwLock<BotContext>>, registry: SharedMark
                                         continue;
                                     }
                                     let event_type = data.get("e").and_then(|v| v.as_str()).unwrap_or("");
+                                    if event_type == "bookTicker" {
+                                        let b_sym = data.get("s").and_then(|v| v.as_str()).unwrap_or("");
+                                        if !b_sym.is_empty() {
+                                            if let Some(slot) = registry.read().await.get(b_sym).cloned() {
+                                                let bid = val_f64(data.get("b"));
+                                                let ask = val_f64(data.get("a"));
+                                                slot.eng.write().await.set_book_spread_bp(bid, ask);
+                                            }
+                                        }
+                                        continue;
+                                    }
                                     if event_type == "forceOrder" {
                                         if let Some(o_obj) = data.get("o") {
                                             let l_sym = o_obj.get("s").and_then(|v| v.as_str()).unwrap_or("");
@@ -637,9 +676,9 @@ pub async fn fast_close_and_fallback_worker(
 ) {
     loop {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        let (server_off, last_ws_ms) = {
+        let (server_off, last_ws_ms, used_w) = {
             let c = ctx.read().await;
-            (c.server_offset_ms, c.last_ws_msg_ms)
+            (c.server_offset_ms, c.last_ws_msg_ms, c.used_weight_1m)
         };
         let b_now_ms = now_ms() + server_off;
         let ws_is_idle = (now_ms() - last_ws_ms) >= 1_500;
@@ -648,6 +687,9 @@ pub async fn fast_close_and_fallback_worker(
             if c.mode != "FAPI DIRECT" {
                 c.mode = "FAPI DIRECT".into();
             }
+        }
+        if used_w >= 1800 {
+            continue;
         }
 
         let slots: Vec<MarketSlot> = registry.read().await.values().cloned().collect();
@@ -663,7 +705,7 @@ pub async fn fast_close_and_fallback_worker(
                 let need_fast = eng.last_closed_open_time < exp_prev_open
                     && ms_into_new_bar >= 180
                     && (now_sec - eng.last_reconcile_ts) >= 0.25;
-                let need_idle = ws_is_idle && (now_sec - eng.last_reconcile_ts) >= 0.40;
+                let need_idle = used_w < 1400 && ws_is_idle && (now_sec - eng.last_reconcile_ts) >= 1.50;
                 if need_fast || need_idle {
                     eng.last_reconcile_ts = now_sec;
                     true
@@ -695,6 +737,10 @@ pub async fn fast_close_and_fallback_worker(
                 .and_then(|s| s.parse::<u32>().ok())
             {
                 ctx.write().await.used_weight_1m = w;
+            }
+            if matches!(resp.status().as_u16(), 418 | 429) {
+                tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                break;
             }
             if !resp.status().is_success() {
                 continue;

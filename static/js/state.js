@@ -118,49 +118,7 @@ function handleVisibilityChange() {
 // =====================================================================
 // MODERN POPUP TOAST SYSTEM
 // =====================================================================
-const navNotifHistory = [];
-let navNotifUnread = 0;
-
-function renderNavNotifList() {
-  const listEl = document.getElementById("navNotifList");
-  const badgeEl = document.getElementById("navNotifBadge");
-  if (badgeEl) {
-    if (navNotifUnread > 0) {
-      badgeEl.textContent = navNotifUnread > 99 ? "99+" : String(navNotifUnread);
-      badgeEl.style.display = "inline-flex";
-    } else {
-      badgeEl.style.display = "none";
-    }
-  }
-  if (!listEl) return;
-  if (navNotifHistory.length === 0) {
-    listEl.innerHTML = `<div class="nav-notif-empty">Belum ada notifikasi sesi.</div>`;
-    return;
-  }
-  listEl.innerHTML = navNotifHistory
-    .map(n => {
-      const col = n.type === "error" ? "var(--color-red)" : (n.type === "success" ? "var(--color-green)" : (n.type === "warning" ? "var(--color-yellow)" : "var(--color-cyan)"));
-      return `<div class="nav-notif-item" style="border-left: 4px solid ${col};"><span>${escapeHtml(n.msg)}</span><span style="color: var(--text-muted); white-space: nowrap; font-size: 10px;">${escapeHtml(n.time)}</span></div>`;
-    })
-    .join("");
-}
-
-function recordNavNotif(message, type = "info") {
-  const d = new Date();
-  const hh = String(d.getHours()).padStart(2, "0");
-  const mm = String(d.getMinutes()).padStart(2, "0");
-  const ss = String(d.getSeconds()).padStart(2, "0");
-  navNotifHistory.unshift({ msg: String(message || ""), type, time: `${hh}:${mm}:${ss}` });
-  if (navNotifHistory.length > 25) navNotifHistory.pop();
-  const panel = document.getElementById("navNotifPanel");
-  if (!panel || panel.style.display === "none") {
-    navNotifUnread += 1;
-  }
-  renderNavNotifList();
-}
-
 function showToast(message, type = "info") {
-  recordNavNotif(message, type);
   const toast = document.createElement("div");
   toast.className = `toast toast-${type}`;
 

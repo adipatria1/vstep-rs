@@ -195,6 +195,55 @@ impl SymbolTrader {
             return (false, format!("Simbol diblokir: {}", b));
         }
 
+        if self.cfg.coin_guard_active() {
+            let cur_ms = now_ms();
+            let (is_banned, muted_until, chop_until) = {
+                let c = self.ctx.read().await;
+                (
+                    c.coin_banned_session.contains(&self.sym),
+                    c.scalp_coin_muted_until.get(&self.sym).copied().unwrap_or(0),
+                    c.market_chop_until_ms,
+                )
+            };
+            if is_banned {
+                let msg = "Koin dibuang dari sesi ini (Banned Anti-Perusak)".to_string();
+                self.push_log(format!("⛔ {} step {} skip: {}", self.sym, tag, msg), "yellow", "info")
+                    .await;
+                return (false, msg);
+            }
+            if chop_until > cur_ms {
+                let rem_m = ((chop_until - cur_ms) / 60_000).max(1);
+                let msg = format!("Market Chop Brake aktif ~{}m", rem_m);
+                self.push_log(format!("🛑 {} step {} tahan ({})", self.sym, tag, msg), "yellow", "info")
+                    .await;
+                return (false, msg);
+            }
+            if muted_until > cur_ms {
+                let rem_m = ((muted_until - cur_ms) / 60_000).max(1);
+                let msg = format!("Koin cooldown ~{}m", rem_m);
+                self.push_log(
+                    format!("🛑 {} step {} skip Anti-Perusak ({})", self.sym, tag, msg),
+                    "yellow",
+                    "info",
+                )
+                .await;
+                return (false, msg);
+            }
+            if self.cfg.coin_guard_enabled && self.cfg.coin_guard_scanner_mode && self.cfg.trail_strategy != "atr_scalp" {
+                let cur_spread = self.eng.read().await.last_spread_bp;
+                if cur_spread > 12.0 {
+                    let msg = format!("Spread {:.1}bp > 12.0bp", cur_spread);
+                    self.push_log(
+                        format!("🚫 {} step {} skip Spread Guard ({})", self.sym, tag, msg),
+                        "yellow",
+                        "info",
+                    )
+                    .await;
+                    return (false, msg);
+                }
+            }
+        }
+
         if self.cfg.funding_protect {
             let (fund_entry, offset_ms) = {
                 let c = self.ctx.read().await;
@@ -812,12 +861,10 @@ impl SymbolTrader {
                 return;
             }
 
-            let (chop_until, muted_until, hm_rank, hm_atr14_bp, hm_pf, hm_eligible, hm_reason, oi_delta, scalp_ml_opt) = {
+            let (hm_rank, hm_atr14_bp, hm_pf, hm_eligible, hm_reason, oi_delta, scalp_ml_opt) = {
                 let c = self.ctx.read().await;
                 let hm_r = c.heatmap_rows.iter().find(|r| r.symbol == self.sym);
                 (
-                    c.market_chop_until_ms,
-                    c.scalp_coin_muted_until.get(&self.sym).copied().unwrap_or(0),
                     hm_r.map_or(0.5, |r| r.hm_rank),
                     hm_r.map_or(0.0, |r| r.atr14_bp),
                     hm_r.map_or(1.0, |r| r.coin_pf),
@@ -827,28 +874,7 @@ impl SymbolTrader {
                     c.scalp_ml_model.clone(),
                 )
             };
-            let cur_ms = now_ms();
             if self.cfg.scalp_anti_destroyer {
-                if chop_until > cur_ms {
-                    let rem_m = ((chop_until - cur_ms) / 60_000).max(1);
-                    self.push_log(
-                        format!("🛑 {} step {} tahan (Market Chop Brake aktif ~{}m)", self.sym, tag, rem_m),
-                        "yellow",
-                        "info",
-                    )
-                    .await;
-                    return;
-                }
-                if muted_until > cur_ms {
-                    let rem_m = ((muted_until - cur_ms) / 60_000).max(1);
-                    self.push_log(
-                        format!("🛑 {} step {} skip Anti-Perusak (koin cooldown ~{}m)", self.sym, tag, rem_m),
-                        "yellow",
-                        "info",
-                    )
-                    .await;
-                    return;
-                }
                 if self.cfg.scalp_max_step_bp > 0.0 && step_bp > self.cfg.scalp_max_step_bp {
                     self.push_log(
                         format!(
@@ -2972,42 +2998,18 @@ impl SymbolTrader {
         } else {
             c.session.losses += 1;
         }
-        if self.cfg.trail_strategy == "atr_scalp" {
-            let coin_net = c.scalp_coin_pnl.entry(self.sym.clone()).or_insert(0.0);
-            *coin_net += net_pnl;
-            if self.cfg.scalp_anti_destroyer && self.cfg.scalp_coin_max_dd_mult > 0.0 {
-                let dd_limit = -(base_margin.max(0.5) * self.cfg.scalp_coin_max_dd_mult);
-                if *coin_net <= dd_limit {
-                    let cur_t = exit_ms.max(now_ms());
-                    let mute_until = cur_t + 2_700_000; // 45m cooldown after cumulative coin DD limit
-                    *coin_net = 0.0;
-                    c.scalp_coin_muted_until.insert(self.sym.clone(), mute_until);
-                    c.scalp_mute_events.push_back(cur_t);
-                    while let Some(&t0) = c.scalp_mute_events.front() {
-                        if cur_t - t0 > 1_800_000 {
-                            c.scalp_mute_events.pop_front();
-                        } else {
-                            break;
-                        }
-                    }
-                    c.add_log(
-                        format!(
-                            "🛡️ Anti-Perusak: {} didinginkan 45m (rugi kumulatif menyentuh batas {:.2} USDT)",
-                            self.sym, dd_limit
-                        ),
-                        "yellow",
-                        "warning",
-                    );
-                    if c.scalp_mute_events.len() >= 2 && c.market_chop_until_ms < cur_t + 900_000 {
-                        c.market_chop_until_ms = cur_t + 900_000; // 15m market-wide chop brake
-                        c.add_log(
-                            "🛑 Market Chop Brake aktif 15m (>= 2 koin rugi kumulatif berdekatan — tahan entry baru).",
-                            "bright_red",
-                            "warning",
-                        );
-                    }
-                }
-            }
+        if self.cfg.coin_guard_active() {
+            let dd_mult = self.cfg.eff_coin_dd_mult();
+            let loss_streak = self.cfg.coin_guard_loss_streak;
+            record_coin_guard_outcome(
+                &mut c,
+                &self.sym,
+                net_pnl,
+                base_margin,
+                dd_mult,
+                loss_streak,
+                exit_ms.max(now_ms()),
+            );
         }
         c.add_log(
             format!(
@@ -3277,5 +3279,117 @@ impl SymbolTrader {
         for ps in ps_list {
             self.close_leg(&ps, why, None).await;
         }
+    }
+}
+
+/// Applies 2-stage Anti-Perusak tracking: Strike 1 cools down 45m, Strike 2 bans the coin for the session.
+pub(crate) fn record_coin_guard_outcome(
+    c: &mut BotContext,
+    sym: &str,
+    net_pnl: f64,
+    base_margin: f64,
+    dd_mult: f64,
+    loss_streak_lim: usize,
+    cur_t: i64,
+) {
+    let net_val = {
+        let entry = c.scalp_coin_pnl.entry(sym.to_string()).or_insert(0.0);
+        *entry += net_pnl;
+        *entry
+    };
+    let streak_val = {
+        let streak = c.coin_loss_streaks.entry(sym.to_string()).or_insert(0);
+        if net_pnl > 0.0 {
+            *streak = 0;
+        } else if net_pnl < 0.0 {
+            *streak += 1;
+        }
+        *streak
+    };
+    let dd_limit = -(base_margin.max(0.5) * dd_mult);
+    let dd_hit = dd_mult > 0.0 && net_val <= dd_limit;
+    let streak_hit = loss_streak_lim > 0 && streak_val >= loss_streak_lim;
+    if !dd_hit && !streak_hit {
+        return;
+    }
+
+    c.scalp_coin_pnl.insert(sym.to_string(), 0.0);
+    c.coin_loss_streaks.insert(sym.to_string(), 0);
+    let strikes = {
+        let st = c.coin_mute_strikes.entry(sym.to_string()).or_insert(0);
+        *st += 1;
+        *st
+    };
+    let reason = if dd_hit {
+        format!("rugi kumulatif {:.2} <= {:.2} USDT", net_val, dd_limit)
+    } else {
+        format!("kalah {}x beruntun", streak_val)
+    };
+    if strikes >= 2 {
+        c.coin_banned_session.insert(sym.to_string());
+        c.scalp_coin_muted_until.insert(sym.to_string(), i64::MAX);
+        c.add_log(
+            format!(
+                "⛔ Buang Koin: {} dibuang dari sesi ini ({}, kambuh ke-2x — otomatis diganti saat re-scan).",
+                sym, reason
+            ),
+            "bright_red",
+            "warning",
+        );
+    } else {
+        c.scalp_coin_muted_until.insert(sym.to_string(), cur_t + 2_700_000);
+        c.add_log(
+            format!("🛡️ Anti-Perusak: {} didinginkan 45m ({}).", sym, reason),
+            "yellow",
+            "warning",
+        );
+    }
+
+    c.scalp_mute_events.push_back(cur_t);
+    while let Some(&t0) = c.scalp_mute_events.front() {
+        if cur_t - t0 > 1_800_000 {
+            c.scalp_mute_events.pop_front();
+        } else {
+            break;
+        }
+    }
+    if c.scalp_mute_events.len() >= 2 && c.market_chop_until_ms < cur_t + 900_000 {
+        c.market_chop_until_ms = cur_t + 900_000;
+        c.add_log(
+            "🛑 Market Chop Brake aktif 15m (>= 2 koin rugi berdekatan — tahan entry baru).",
+            "bright_red",
+            "warning",
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::record_coin_guard_outcome;
+    use crate::config::BotConfig;
+    use crate::state::BotContext;
+
+    #[test]
+    fn test_coin_guard_two_stage_cooldown_then_ban_and_streak_reset() {
+        let mut ctx = BotContext::new(&BotConfig::default());
+        // Two losses followed by one win must reset the consecutive loss streak
+        record_coin_guard_outcome(&mut ctx, "TESTUSDT", -0.5, 10.0, 2.0, 3, 1_000);
+        record_coin_guard_outcome(&mut ctx, "TESTUSDT", -0.5, 10.0, 2.0, 3, 2_000);
+        assert_eq!(ctx.coin_loss_streaks.get("TESTUSDT").copied(), Some(2));
+        record_coin_guard_outcome(&mut ctx, "TESTUSDT", 0.2, 10.0, 2.0, 3, 3_000);
+        assert_eq!(ctx.coin_loss_streaks.get("TESTUSDT").copied(), Some(0));
+
+        // Strike 1 via 3 consecutive losses -> 45m cooldown, not banned yet
+        record_coin_guard_outcome(&mut ctx, "TESTUSDT", -0.5, 10.0, 2.0, 3, 4_000);
+        record_coin_guard_outcome(&mut ctx, "TESTUSDT", -0.5, 10.0, 2.0, 3, 5_000);
+        record_coin_guard_outcome(&mut ctx, "TESTUSDT", -0.5, 10.0, 2.0, 3, 6_000);
+        assert_eq!(ctx.coin_mute_strikes.get("TESTUSDT").copied(), Some(1));
+        assert_eq!(ctx.scalp_coin_muted_until.get("TESTUSDT").copied(), Some(6_000 + 2_700_000));
+        assert!(!ctx.coin_banned_session.contains("TESTUSDT"));
+
+        // Strike 2 via cumulative loss >= 2.0x margin -> banned for the session
+        record_coin_guard_outcome(&mut ctx, "TESTUSDT", -20.0, 10.0, 2.0, 3, 3_000_000);
+        assert_eq!(ctx.coin_mute_strikes.get("TESTUSDT").copied(), Some(2));
+        assert!(ctx.coin_banned_session.contains("TESTUSDT"));
     }
 }

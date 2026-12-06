@@ -229,7 +229,7 @@
               <option value="manual">Manual (Daftar Pilihan)</option>
               <option value="top_gainers">Top 10 Gainers (24 Jam)</option>
               <option value="top_losers">Top 10 Losers (24 Jam)</option>
-              <option value="top_gainers_losers">Top Gainers &amp; Losers (10 Koin)</option>
+              <option value="top_gainers_losers">Top 10 Gainers &amp; Top 10 Losers (20 Koin)</option>
             </select>
           </div>
           <div id="secManualCoins" class="form-group">
@@ -785,6 +785,26 @@
                 <span style="font-weight: 600; color: var(--text-primary);">Cut Loss S/R Live</span>
               </label>
               <button type="button" class="help-tip-btn" data-tip="Jika bar live membentuk S/R berlawanan dengan posisi aktif, bot langsung cut loss seketika tanpa menunggu bar close." aria-label="Tips Cut Loss S/R Live" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+            </div>
+          </div>
+
+          <div id="secCoinGuardGlobal" class="form-group" style="margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-subtle);">
+            <div class="checkbox-tip-row">
+              <label class="dialog-checkbox-wrap" style="cursor: pointer; display: flex; align-items: center; gap: 8px;">
+                <input type="checkbox" id="chkCoinGuardEnabled" onchange="toggleGlobalCoinGuard(this.checked)">
+                <span style="font-weight: 600; color: var(--text-primary);">Buang Koin Sampah / Anti-Perusak</span>
+              </label>
+              <button type="button" class="help-tip-btn" data-tip="Default nonaktif. Jika diaktifkan: Strike 1 istirahat 45m, Strike 2 buang koin di sesi ini saat rugi bersih sentuh Nx Margin atau kalah beruntun K kali (ditambah Vol >= $10M &amp; Spread <= 12bp untuk scanner)." aria-label="Tips Buang Koin Sampah" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+            </div>
+            <div id="secCoinGuardInputs" class="form-row" style="display: none; margin-top: 10px;">
+              <div class="form-group">
+                <label for="cfgCoinGuardMaxDdMult">Max Rugi (x Margin)</label>
+                <input type="number" id="cfgCoinGuardMaxDdMult" class="form-input" min="0" max="20" step="0.5" value="2.0">
+              </div>
+              <div class="form-group">
+                <label for="cfgCoinGuardLossStreak">Max Kalah Beruntun</label>
+                <input type="number" id="cfgCoinGuardLossStreak" class="form-input" min="0" max="20" step="1" value="3">
+              </div>
             </div>
           </div>
           </div><!-- /#tradeModeRiskTailWrap -->

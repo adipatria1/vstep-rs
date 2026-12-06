@@ -942,23 +942,24 @@ pub fn evaluate_coin_scalp_quality(
 }
 
 pub fn compute_live_heatmap_rows(
-    items: &[(&str, f64, f64, &[MlBar], f64, f64, f64)], // (sym, last_px, chg24h, bars, step_vv, oi_delta_pct, spread_fallback)
+    items: &[(&str, f64, f64, &[MlBar], f64, f64, f64, f64)], // (sym, last_px, chg24h, bars, step_vv, oi_delta_pct, spread_live_bp, live_liq_5m_usd)
     cfg: &HeatmapEvalCfg<'_>,
 ) -> Vec<HeatmapRow> {
     let mut raw_rows = Vec::with_capacity(items.len());
-    for &(sym, last_px, chg24h, bars, step_vv, oi_delta_pct, spread_fb) in items {
+    for &(sym, last_px, chg24h, bars, step_vv, oi_delta_pct, spread_fb, live_liq_usd) in items {
         let idx_opt = bars.len().checked_sub(1);
         let (hot, atr14_bp, vol_ratio, er30, liq_5m, sp_bp, px) = if let Some(i) = idx_opt {
             let (h, a14, vr, e30) = compute_hot_score_at(bars, i);
-            let l5: f64 = bars[i.saturating_sub(4)..=i]
+            let closed_l5: f64 = bars[i.saturating_sub(4)..=i]
                 .iter()
                 .map(|b| b.liq_buy_usd + b.liq_sell_usd)
                 .sum();
-            let sp = if bars[i].spread_bp > 0.0 { bars[i].spread_bp } else { spread_fb };
+            let l5 = live_liq_usd.max(closed_l5);
+            let sp = if spread_fb > 0.0 { spread_fb } else { bars[i].spread_bp };
             let p = if last_px > 0.0 { last_px } else { bars[i].c };
             (h, a14, vr, e30, l5, sp, p)
         } else {
-            (0.0, 0.0, 1.0, 0.0, 0.0, spread_fb, last_px)
+            (0.0, 0.0, 1.0, 0.0, live_liq_usd, spread_fb, last_px)
         };
         let step_bp = if px > 0.0 && step_vv > 0.0 {
             (step_vv / px) * 10_000.0
@@ -1497,13 +1498,15 @@ mod tests {
         };
         let last_p = c1.last().unwrap().c;
         let items = vec![
-            ("GOODCOIN", last_p, 5.0, c1.as_slice(), last_p * 0.006, 0.5, 2.0),
-            ("WIDECOIN", last_p, 8.0, c1.as_slice(), last_p * 0.025, 0.5, 2.0),
-            ("BADCOIN", last_p, -4.0, c1.as_slice(), last_p * 0.006, 0.0, 2.0),
+            ("GOODCOIN", last_p, 5.0, c1.as_slice(), last_p * 0.006, 0.5, 2.0, 12_500.0),
+            ("WIDECOIN", last_p, 8.0, c1.as_slice(), last_p * 0.025, 0.5, 2.0, 0.0),
+            ("BADCOIN", last_p, -4.0, c1.as_slice(), last_p * 0.006, 0.0, 2.0, 0.0),
         ];
         let hm = compute_live_heatmap_rows(&items, &eval_on);
         assert_eq!(hm.len(), 3);
-        assert!(hm.iter().find(|r| r.symbol == "GOODCOIN").unwrap().eligible);
+        let good = hm.iter().find(|r| r.symbol == "GOODCOIN").unwrap();
+        assert!(good.eligible);
+        assert!((good.liq_5m_usd - 12_500.0).abs() < 1e-6);
         assert!(!hm.iter().find(|r| r.symbol == "WIDECOIN").unwrap().eligible);
         assert!(!hm.iter().find(|r| r.symbol == "BADCOIN").unwrap().eligible);
 

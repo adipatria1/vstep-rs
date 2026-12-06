@@ -40,64 +40,6 @@ html, body {
   }
 }
 
-.nav-notif-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 4px;
-  background-color: var(--color-red);
-  color: #fffcf0;
-  font-size: 9px;
-  font-weight: 700;
-  border: 1px solid var(--border-pixel-black);
-}
-
-.nav-notif-panel {
-  margin-bottom: 14px;
-  padding: 12px;
-  background-color: var(--bg-surface);
-  border: 3px solid var(--border-pixel-black);
-  box-shadow: var(--pixel-shadow);
-  max-width: 100%;
-}
-
-.nav-notif-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-bottom: 10px;
-}
-
-.nav-notif-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-height: 220px;
-  overflow-y: auto;
-}
-
-.nav-notif-item {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 10px;
-  background-color: var(--bg-surface-elevated);
-  border: 2px solid var(--border-pixel-black);
-  font-size: 11px;
-  word-break: break-word;
-}
-
-.nav-notif-empty {
-  font-size: 11px;
-  color: var(--text-muted);
-  padding: 6px 0;
-}
-
 @media (min-width: 641px) and (max-width: 768px) {
   .desktop-only {
     display: none !important;
@@ -363,10 +305,7 @@ html, body {
   }
 
   .toast-container {
-    top: auto;
-    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
-    left: 50%;
-    transform: translateX(-50%);
+    top: calc(12px + env(safe-area-inset-top, 0px));
     width: calc(100vw - 24px);
     max-width: calc(100vw - 24px);
   }

@@ -137,6 +137,24 @@ pub struct StratCfg {
     pub scalp_min_coin_pf: f64,
     pub scalp_coin_max_dd_mult: f64,
     pub scalp_scan_all_coins: bool,
+    pub coin_guard_enabled: bool,
+    pub coin_guard_max_dd_mult: f64,
+    pub coin_guard_loss_streak: usize,
+    pub coin_guard_scanner_mode: bool,
+}
+
+impl StratCfg {
+    pub fn coin_guard_active(&self) -> bool {
+        self.coin_guard_enabled || (self.trail_strategy == "atr_scalp" && self.scalp_anti_destroyer)
+    }
+
+    pub fn eff_coin_dd_mult(&self) -> f64 {
+        if self.trail_strategy == "atr_scalp" {
+            self.scalp_coin_max_dd_mult
+        } else {
+            self.coin_guard_max_dd_mult
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -1850,6 +1868,10 @@ mod tests {
             scalp_min_coin_pf: 0.95,
             scalp_coin_max_dd_mult: 2.0,
             scalp_scan_all_coins: true,
+            coin_guard_enabled: false,
+            coin_guard_max_dd_mult: 2.0,
+            coin_guard_loss_streak: 3,
+            coin_guard_scanner_mode: false,
         }
     }
 

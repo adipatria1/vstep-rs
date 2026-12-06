@@ -57,26 +57,6 @@ function checkAndroidBridge() {
   }
 }
 
-function toggleNavNotifPanel(forceState) {
-  const panel = document.getElementById("navNotifPanel");
-  const btn = document.getElementById("btnNavNotif");
-  if (!panel) return;
-  const isOpen = panel.style.display !== "none";
-  const next = typeof forceState === "boolean" ? forceState : !isOpen;
-  panel.style.display = next ? "block" : "none";
-  if (btn) btn.setAttribute("aria-expanded", String(next));
-  if (next && typeof navNotifUnread !== "undefined") {
-    navNotifUnread = 0;
-    if (typeof renderNavNotifList === "function") renderNavNotifList();
-  }
-}
-
-function clearNavNotifs() {
-  if (typeof navNotifHistory !== "undefined") navNotifHistory.length = 0;
-  if (typeof navNotifUnread !== "undefined") navNotifUnread = 0;
-  if (typeof renderNavNotifList === "function") renderNavNotifList();
-}
-
 function openServerConfigFromWeb() {
   if (window.AndroidBridge && typeof window.AndroidBridge.openServerConfigDialog === "function") {
     window.AndroidBridge.openServerConfigDialog();
@@ -192,6 +172,7 @@ async function confirmCloseAll() {
 // Global Window Exports for Inline HTML Event Listeners
 window.switchEnvCredentials = switchEnvCredentials;
 window.switchCoinMode = switchCoinMode;
+window.toggleGlobalCoinGuard = toggleGlobalCoinGuard;
 window.switchMarginType = switchMarginType;
 window.switchTrailingStrategy = switchTrailingStrategy;
 window.toggleSingleSubsections = toggleSingleSubsections;
@@ -261,8 +242,6 @@ window.downloadLogFile = downloadLogFile;
 window.toggleTheme = toggleTheme;
 window.checkAndroidBridge = checkAndroidBridge;
 window.openServerConfigFromWeb = openServerConfigFromWeb;
-window.toggleNavNotifPanel = toggleNavNotifPanel;
-window.clearNavNotifs = clearNavNotifs;
 window.setHelpTip = setHelpTip;
 window.closeHelpTip = closeHelpTip;
 window.toggleHelpTip = toggleHelpTip;

@@ -1,4 +1,4 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -226,6 +226,9 @@ pub struct ViewSummary {
     pub scalp_min_coin_pf: f64,
     pub scalp_coin_max_dd_mult: f64,
     pub scalp_scan_all_coins: bool,
+    pub coin_guard_enabled: bool,
+    pub coin_guard_max_dd_mult: f64,
+    pub coin_guard_loss_streak: usize,
 }
 
 impl Default for ViewSummary {
@@ -293,6 +296,9 @@ impl Default for ViewSummary {
             scalp_min_coin_pf: 0.95,
             scalp_coin_max_dd_mult: 2.0,
             scalp_scan_all_coins: true,
+            coin_guard_enabled: false,
+            coin_guard_max_dd_mult: 2.0,
+            coin_guard_loss_streak: 3,
         }
     }
 }
@@ -441,6 +447,9 @@ pub struct BotContext {
     pub all_coin_ticks: HashMap<String, AllCoinTick>,
     pub scalp_coin_pnl: HashMap<String, f64>,
     pub scalp_coin_muted_until: HashMap<String, i64>,
+    pub coin_loss_streaks: HashMap<String, usize>,
+    pub coin_mute_strikes: HashMap<String, usize>,
+    pub coin_banned_session: HashSet<String>,
     pub scalp_mute_events: VecDeque<i64>,
     pub market_chop_until_ms: i64,
 }
@@ -482,6 +491,9 @@ impl BotContext {
             all_coin_ticks: HashMap::new(),
             scalp_coin_pnl: HashMap::new(),
             scalp_coin_muted_until: HashMap::new(),
+            coin_loss_streaks: HashMap::new(),
+            coin_mute_strikes: HashMap::new(),
+            coin_banned_session: HashSet::new(),
             scalp_mute_events: VecDeque::new(),
             market_chop_until_ms: 0,
         };
@@ -509,6 +521,9 @@ impl BotContext {
         self.all_coin_ticks.clear();
         self.scalp_coin_pnl.clear();
         self.scalp_coin_muted_until.clear();
+        self.coin_loss_streaks.clear();
+        self.coin_mute_strikes.clear();
+        self.coin_banned_session.clear();
         self.scalp_mute_events.clear();
         self.market_chop_until_ms = 0;
         self.session_guard = SessionGuard {
@@ -624,6 +639,9 @@ impl BotContext {
             scalp_min_coin_pf: cfg.scalp_min_coin_pf,
             scalp_coin_max_dd_mult: cfg.scalp_coin_max_dd_mult,
             scalp_scan_all_coins: cfg.scalp_scan_all_coins,
+            coin_guard_enabled: cfg.coin_guard_enabled,
+            coin_guard_max_dd_mult: cfg.coin_guard_max_dd_mult,
+            coin_guard_loss_streak: cfg.coin_guard_loss_streak,
         };
     }
 
@@ -745,9 +763,13 @@ impl BotContext {
         cfg_sum.insert("scalp_min_coin_pf".into(), json!(self.view.scalp_min_coin_pf));
         cfg_sum.insert("scalp_coin_max_dd_mult".into(), json!(self.view.scalp_coin_max_dd_mult));
         cfg_sum.insert("scalp_scan_all_coins".into(), json!(self.view.scalp_scan_all_coins));
+        cfg_sum.insert("coin_guard_enabled".into(), json!(self.view.coin_guard_enabled));
+        cfg_sum.insert("coin_guard_max_dd_mult".into(), json!(self.view.coin_guard_max_dd_mult));
+        cfg_sum.insert("coin_guard_loss_streak".into(), json!(self.view.coin_guard_loss_streak));
         let now_t = now_ms();
         let muted_cnt = self.scalp_coin_muted_until.values().filter(|&&t| t > now_t).count();
         cfg_sum.insert("scalp_muted_count".into(), json!(muted_cnt));
+        cfg_sum.insert("coin_banned_count".into(), json!(self.coin_banned_session.len()));
         cfg_sum.insert("market_chop_active".into(), json!(self.market_chop_until_ms > now_t));
         cfg_sum.insert("all_coin_pool_len".into(), json!(self.all_coin_ticks.len()));
         if let Some(ref m) = self.atr_ml_model {

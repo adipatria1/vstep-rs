@@ -554,11 +554,15 @@ function renderMarketData(rows, fromPaginator = false) {
 
 let lastHeatmapHtmlCache = "";
 let lastHeatmapCardsCache = "";
+let lastHeatmapRows = [];
+let currentHeatmapPage = 1;
+const HEATMAP_PAGE_SIZE = 5;
 
-function renderHeatmapSection(rows, scalpSamples, cfgSum) {
+function renderHeatmapSection(rows, scalpSamples, cfgSum, fromPaginator = false) {
   const sec = document.getElementById("heatmapSection");
   if (!sec) return;
   const list = Array.isArray(rows) ? rows : [];
+  lastHeatmapRows = list;
   const isScalpMode = (cfgSum?.bot_mode === "atr_scalp_ml") || (cfgSum?.trail_strategy === "atr_scalp");
   if (list.length === 0 && !isScalpMode) {
     sec.style.display = "none";
@@ -578,7 +582,10 @@ function renderHeatmapSection(rows, scalpSamples, cfgSum) {
 
   const tbody = document.getElementById("heatmapTableBody");
   const cardsEl = document.getElementById("heatmapCardsList");
+  const pagEl = document.getElementById("heatmapPagination");
   if (list.length === 0) {
+    currentHeatmapPage = 1;
+    if (pagEl) pagEl.style.display = "none";
     const emptyT = `<tr class="empty-row"><td colspan="10">Menunggu bar tertutup pertama untuk menyusun Heatmap 20 koin...</td></tr>`;
     if (tbody && lastHeatmapHtmlCache !== emptyT) {
       tbody.innerHTML = emptyT;
@@ -592,9 +599,18 @@ function renderHeatmapSection(rows, scalpSamples, cfgSum) {
     return;
   }
 
+  const totalItems = list.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / HEATMAP_PAGE_SIZE));
+  if (currentHeatmapPage > totalPages) currentHeatmapPage = totalPages;
+  if (currentHeatmapPage < 1) currentHeatmapPage = 1;
+  const startIndex = (currentHeatmapPage - 1) * HEATMAP_PAGE_SIZE;
+  const endIndex = Math.min(startIndex + HEATMAP_PAGE_SIZE, totalItems);
+  const pageRows = list.slice(startIndex, endIndex);
+
   let tHtml = "";
   let cHtml = "";
-  list.forEach((h, idx) => {
+  pageRows.forEach((h, i) => {
+    const rankPos = startIndex + i + 1;
     const rankPct = Math.round((h.hm_rank || 0) * 100);
     const chg = Number(h.chg_24h_pct || 0);
     const chgCol = chg >= 0 ? "var(--color-green)" : "var(--color-red)";
@@ -608,15 +624,19 @@ function renderHeatmapSection(rows, scalpSamples, cfgSum) {
       ? `<span class="pill" style="background: var(--pill-green-bg); color: var(--color-green); border-color: var(--color-green);">LOLOS</span>`
       : `<span class="pill" style="background: rgba(148,163,184,0.12); color: var(--text-muted);" title="${escapeHtml(h.reason || "")}">${escapeHtml(h.reason || "FILTER")}</span>`;
     const oiD = Number(h.oi_delta_pct || 0);
-    const liqK = Math.round(Number(h.liq_5m_usd || 0) / 1000);
-    const liqTxt = liqK >= 1000 ? `$${(liqK / 1000).toFixed(1)}M` : `$${liqK}k`;
+    const liqUsd = Number(h.liq_5m_usd || 0);
+    const liqTxt = liqUsd >= 1_000_000
+      ? `$${(liqUsd / 1_000_000).toFixed(1)}M`
+      : (liqUsd >= 1000 ? `$${(liqUsd / 1000).toFixed(1)}k` : (liqUsd > 0 ? `$${Math.round(liqUsd)}` : "$0"));
 
     const pfVal = Number(h.coin_pf !== undefined ? h.coin_pf : 1.0);
     const pfCol = pfVal >= 1.1 ? "var(--color-green)" : (pfVal < 0.9 ? "var(--color-red)" : "var(--text-primary)");
+    const spBp = Number(h.spread_bp || 0);
+    const spTxt = spBp > 0 ? `${spBp.toFixed(1)}bp` : "-";
 
     tHtml += `
       <tr>
-        <td style="font-weight: 700;">#${idx + 1}</td>
+        <td style="font-weight: 700;">#${rankPos}</td>
         <td><strong>${escapeHtml(h.symbol)}</strong></td>
         <td style="text-align: right; color: ${chgCol}; font-weight: 600;">${chg >= 0 ? "+" : ""}${chg.toFixed(1)}%</td>
         <td style="text-align: right;"><span style="padding: 2px 6px; border-radius: 4px; background: ${heatBg}; color: ${heatCol}; font-weight: 700;">${rankPct}%</span></td>
@@ -624,7 +644,7 @@ function renderHeatmapSection(rows, scalpSamples, cfgSum) {
         <td style="text-align: right;">${Number(h.atr14_bp || 0).toFixed(0)}bp</td>
         <td style="text-align: right;"><span style="color: ${pfCol}; font-weight: 600;">${pfVal.toFixed(2)}</span> / ${Number(h.er30 || 0).toFixed(2)}</td>
         <td style="text-align: right;">${oiD >= 0 ? "+" : ""}${oiD.toFixed(2)}% / ${liqTxt}</td>
-        <td style="text-align: right;">${Number(h.spread_bp || 0).toFixed(1)}bp</td>
+        <td style="text-align: right;">${spTxt}</td>
         <td style="text-align: center;">${gatePill}</td>
       </tr>
     `;
@@ -632,7 +652,7 @@ function renderHeatmapSection(rows, scalpSamples, cfgSum) {
     cHtml += `
       <div class="market-card" style="padding: 10px 12px;">
         <div class="market-card-header" style="margin-bottom: 6px;">
-          <div><strong>#${idx + 1} ${escapeHtml(h.symbol)}</strong> <span style="color: ${chgCol}; font-size: 12px;">(${chg >= 0 ? "+" : ""}${chg.toFixed(1)}%)</span></div>
+          <div><strong>#${rankPos} ${escapeHtml(h.symbol)}</strong> <span style="color: ${chgCol}; font-size: 12px;">(${chg >= 0 ? "+" : ""}${chg.toFixed(1)}%)</span></div>
           <div><span style="padding: 2px 6px; border-radius: 4px; background: ${heatBg}; color: ${heatCol}; font-weight: 700; font-size: 11px;">Heat ${rankPct}%</span> ${gatePill}</div>
         </div>
         <div style="display: flex; flex-wrap: wrap; gap: 10px; font-size: 11px; color: var(--text-muted);">
@@ -642,7 +662,7 @@ function renderHeatmapSection(rows, scalpSamples, cfgSum) {
           <span>ER30: ${Number(h.er30 || 0).toFixed(2)}</span>
           <span>OI Δ: ${oiD >= 0 ? "+" : ""}${oiD.toFixed(2)}%</span>
           <span>Liq5m: ${liqTxt}</span>
-          <span>Sprd: ${Number(h.spread_bp || 0).toFixed(1)}bp</span>
+          <span>Sprd: ${spTxt}</span>
         </div>
       </div>
     `;
@@ -656,6 +676,35 @@ function renderHeatmapSection(rows, scalpSamples, cfgSum) {
     cardsEl.innerHTML = cHtml;
     lastHeatmapCardsCache = cHtml;
   }
+  renderPaginationBar({
+    pagId: "heatmapPagination",
+    infoId: "heatmapPaginationInfo",
+    prevId: "btnPrevHeatmapPage",
+    nextId: "btnNextHeatmapPage",
+    numsId: "heatmapPageNumbers",
+    total: totalItems,
+    pageSize: HEATMAP_PAGE_SIZE,
+    currentPage: currentHeatmapPage,
+    totalPages,
+    start: startIndex,
+    end: endIndex,
+    unitLabel: "Koin",
+    goToFnName: "goToHeatmapPage",
+  });
+}
+
+function changeHeatmapPage(delta) {
+  const totalPages = Math.max(1, Math.ceil((lastHeatmapRows?.length || 0) / HEATMAP_PAGE_SIZE));
+  const next = currentHeatmapPage + delta;
+  if (next >= 1 && next <= totalPages) {
+    currentHeatmapPage = next;
+    renderHeatmapSection(lastHeatmapRows, null, { bot_mode: "atr_scalp_ml" }, true);
+  }
+}
+
+function goToHeatmapPage(p) {
+  currentHeatmapPage = p;
+  renderHeatmapSection(lastHeatmapRows, null, { bot_mode: "atr_scalp_ml" }, true);
 }
 
 function renderPaginationBar(opts) {
