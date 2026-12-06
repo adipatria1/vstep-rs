@@ -203,6 +203,25 @@ pub struct BotConfig {
     pub atr_max_hold_bars: usize,
     pub atr_ml_enabled: bool,
     pub atr_ml_top_pct: f64,
+    pub scalp_tp1_size_pct: f64,
+    pub scalp_tp1_mult: f64,
+    pub scalp_sl_mult: f64,
+    pub scalp_act_mult: f64,
+    pub scalp_cb_mult: f64,
+    pub scalp_max_hold_bars: usize,
+    pub scalp_min_step_bp: f64,
+    pub scalp_max_atr_bp: f64,
+    pub scalp_max_spread_bp: f64,
+    pub scalp_hm_min_rank: f64,
+    pub scalp_ml_enabled: bool,
+    pub scalp_ml_min_prob: f64,
+    pub scalp_ml_min_ret_bp: f64,
+    pub scalp_anti_destroyer: bool,
+    pub scalp_max_step_bp: f64,
+    pub scalp_max_loss_roi_pct: f64,
+    pub scalp_min_coin_pf: f64,
+    pub scalp_coin_max_dd_mult: f64,
+    pub scalp_scan_all_coins: bool,
     pub bot_mode: String,
     pub fvg_preset: String,
     pub fvg_coin_source: String,
@@ -333,6 +352,25 @@ impl Default for BotConfig {
             atr_max_hold_bars: 120,
             atr_ml_enabled: true,
             atr_ml_top_pct: 30.0,
+            scalp_tp1_size_pct: 50.0,
+            scalp_tp1_mult: 0.80,
+            scalp_sl_mult: 1.25,
+            scalp_act_mult: 1.30,
+            scalp_cb_mult: 0.50,
+            scalp_max_hold_bars: 120,
+            scalp_min_step_bp: 35.0,
+            scalp_max_atr_bp: 95.0,
+            scalp_max_spread_bp: 9.0,
+            scalp_hm_min_rank: 0.35,
+            scalp_ml_enabled: true,
+            scalp_ml_min_prob: 0.55,
+            scalp_ml_min_ret_bp: 2.0,
+            scalp_anti_destroyer: true,
+            scalp_max_step_bp: 130.0,
+            scalp_max_loss_roi_pct: 70.0,
+            scalp_min_coin_pf: 0.95,
+            scalp_coin_max_dd_mult: 2.0,
+            scalp_scan_all_coins: true,
             bot_mode: "classic_volstep".into(),
             fvg_preset: "scalp_5m".into(),
             fvg_coin_source: "top_gainers_losers".into(),
@@ -542,6 +580,12 @@ pub fn merge_and_normalize_config(current: &BotConfig, patch: &Map<String, Value
         new_cfg.line_mode = "Anchor".into();
         new_cfg.vol_type = "ATR".into();
         new_cfg.trail_strategy = "atr_wide".into();
+        new_cfg.execution_profile = "global".into();
+    } else if new_cfg.bot_mode.eq_ignore_ascii_case("atr_scalp_ml") {
+        new_cfg.ind_type = "anchor_atr".into();
+        new_cfg.line_mode = "Anchor".into();
+        new_cfg.vol_type = "ATR".into();
+        new_cfg.trail_strategy = "atr_scalp".into();
         new_cfg.execution_profile = "global".into();
     } else {
         match new_cfg.ind_type.trim().to_ascii_lowercase().as_str() {

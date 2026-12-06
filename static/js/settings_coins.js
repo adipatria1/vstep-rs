@@ -327,6 +327,30 @@ function openCoinEditor(sym) {
   if (document.getElementById("coinAtrMlTopPct")) {
     document.getElementById("coinAtrMlTopPct").value = ov.atr_ml_top_pct !== undefined ? ov.atr_ml_top_pct : (document.getElementById("cfgAtrMlTopPct")?.value || 30.0);
   }
+  if (document.getElementById("coinScalpTp1SizePct")) {
+    document.getElementById("coinScalpTp1SizePct").value = ov.scalp_tp1_size_pct !== undefined ? ov.scalp_tp1_size_pct : 50;
+  }
+  if (document.getElementById("coinScalpTp1Mult")) {
+    document.getElementById("coinScalpTp1Mult").value = ov.scalp_tp1_mult !== undefined ? ov.scalp_tp1_mult : 0.80;
+  }
+  if (document.getElementById("coinScalpSlMult")) {
+    document.getElementById("coinScalpSlMult").value = ov.scalp_sl_mult !== undefined ? ov.scalp_sl_mult : 1.25;
+  }
+  if (document.getElementById("coinScalpActMult")) {
+    document.getElementById("coinScalpActMult").value = ov.scalp_act_mult !== undefined ? ov.scalp_act_mult : 1.30;
+  }
+  if (document.getElementById("coinScalpCbMult")) {
+    document.getElementById("coinScalpCbMult").value = ov.scalp_cb_mult !== undefined ? ov.scalp_cb_mult : 0.50;
+  }
+  if (document.getElementById("coinScalpMinStepBp")) {
+    document.getElementById("coinScalpMinStepBp").value = ov.scalp_min_step_bp !== undefined ? ov.scalp_min_step_bp : 35;
+  }
+  if (document.getElementById("coinScalpMlEnabled")) {
+    document.getElementById("coinScalpMlEnabled").checked = ov.scalp_ml_enabled !== undefined ? !!ov.scalp_ml_enabled : true;
+  }
+  if (document.getElementById("coinScalpMlMinProb")) {
+    document.getElementById("coinScalpMlMinProb").value = ov.scalp_ml_min_prob !== undefined ? ov.scalp_ml_min_prob : 0.55;
+  }
 
   const defLiveCut = document.getElementById("chkLiveSrCutLoss") ? document.getElementById("chkLiveSrCutLoss").checked : true;
   const coinLiveCutEl = document.getElementById("coinLiveSrCutLoss");
@@ -418,6 +442,7 @@ function switchCoinEditorStrategy(strat) {
   const followSrSec = document.getElementById("coinStratFollowSrSec");
   const srFlipSec = document.getElementById("coinStratSrFlipSec");
   const atrWideSec = document.getElementById("coinStratAtrWideSec");
+  const atrScalpSec = document.getElementById("coinStratAtrScalpSec");
   const isClassic = (strat === "classic");
   const isSingle = (strat === "single");
   if (classicSec) classicSec.style.display = isClassic ? "block" : "none";
@@ -428,6 +453,7 @@ function switchCoinEditorStrategy(strat) {
   if (followSrSec) followSrSec.style.display = (strat === "follow_sr") ? "block" : "none";
   if (srFlipSec) srFlipSec.style.display = (strat === "sr_flip") ? "block" : "none";
   if (atrWideSec) atrWideSec.style.display = (strat === "atr_wide") ? "block" : "none";
+  if (atrScalpSec) atrScalpSec.style.display = (strat === "atr_scalp") ? "block" : "none";
   const isAq = (strat === "auto_quant" || strat === "auto_quant_v2");
   if (autoQuantSec) autoQuantSec.style.display = isAq ? "block" : "none";
   const cTitle = document.getElementById("coinAqTitle");
@@ -552,6 +578,20 @@ function saveCoinEditor() {
       atr_ml_top_pct: (() => {
         const v = parseFloat(document.getElementById("coinAtrMlTopPct")?.value);
         return Number.isNaN(v) ? 30.0 : Math.min(95, Math.max(5, v));
+      })(),
+      scalp_tp1_size_pct: parseFloat(document.getElementById("coinScalpTp1SizePct")?.value) || 50.0,
+      scalp_tp1_mult: parseFloat(document.getElementById("coinScalpTp1Mult")?.value) || 0.80,
+      scalp_sl_mult: parseFloat(document.getElementById("coinScalpSlMult")?.value) || 1.25,
+      scalp_act_mult: parseFloat(document.getElementById("coinScalpActMult")?.value) || 1.30,
+      scalp_cb_mult: parseFloat(document.getElementById("coinScalpCbMult")?.value) || 0.50,
+      scalp_min_step_bp: (() => {
+        const v = parseFloat(document.getElementById("coinScalpMinStepBp")?.value);
+        return Number.isNaN(v) ? 35.0 : Math.max(0, v);
+      })(),
+      scalp_ml_enabled: document.getElementById("coinScalpMlEnabled") ? document.getElementById("coinScalpMlEnabled").checked : true,
+      scalp_ml_min_prob: (() => {
+        const v = parseFloat(document.getElementById("coinScalpMlMinProb")?.value);
+        return Number.isNaN(v) ? 0.55 : Math.min(0.95, Math.max(0.30, v));
       })(),
       live_sr_cut_loss: document.getElementById("coinLiveSrCutLoss") ? document.getElementById("coinLiveSrCutLoss").checked : true,
       trail_exec_mode: document.getElementById("coinTrailExecMode")?.value || "market",

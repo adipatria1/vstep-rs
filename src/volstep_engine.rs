@@ -170,6 +170,15 @@ pub struct VolStepEngine {
     pub ml_last_step_bar: usize,
     pub ml_last_step_jump_vv: f64,
     pub ml_last_step_dur: usize,
+    cur_bar_ticks: usize,
+    cur_bar_pv_sum: f64,
+    cur_bar_q_sum: f64,
+    last_tick_px: Option<f64>,
+    last_tick_is_buy: Option<bool>,
+    cur_bar_spread_bps: Vec<f64>,
+    pub last_spread_bp: f64,
+    cur_bar_liq_buy_usd: f64,
+    cur_bar_liq_sell_usd: f64,
 }
 
 impl VolStepEngine {
@@ -260,6 +269,34 @@ impl VolStepEngine {
             ml_last_step_bar: 0,
             ml_last_step_jump_vv: 1.0,
             ml_last_step_dur: 1,
+            cur_bar_ticks: 0,
+            cur_bar_pv_sum: 0.0,
+            cur_bar_q_sum: 0.0,
+            last_tick_px: None,
+            last_tick_is_buy: None,
+            cur_bar_spread_bps: Vec::with_capacity(128),
+            last_spread_bp: 0.0,
+            cur_bar_liq_buy_usd: 0.0,
+            cur_bar_liq_sell_usd: 0.0,
+        }
+    }
+
+    pub fn record_liquidation(&mut self, is_buy: bool, usd: f64) {
+        if usd <= 0.0 || !usd.is_finite() {
+            return;
+        }
+        if is_buy {
+            self.cur_bar_liq_buy_usd += usd;
+        } else {
+            self.cur_bar_liq_sell_usd += usd;
+        }
+    }
+
+    pub fn set_last_bar_oi(&mut self, oi_val: f64) {
+        if oi_val > 0.0 && oi_val.is_finite() {
+            if let Some(last) = self.closed_ml_bars.back_mut() {
+                last.oi = oi_val;
+            }
         }
     }
 
@@ -528,20 +565,54 @@ impl VolStepEngine {
             self.ml_last_step_jump_vv = jump_vv;
         }
 
-        // Estimate live tbr from agg_trades if inside this closed bar window, overridden by patch_last_closed_ml_flow when available
+        // Estimate live tbr + sub-minute 15s surge/delta from agg_trades
         let mut tbr_est = 0.5_f64;
+        let mut vol_15s_frac = 0.0_f64;
+        let mut delta_15s_ratio = 0.0_f64;
         if let (Some(ot), Some(ct)) = (open_time, close_time) {
             let (mut buy_u, mut sell_u, mut cnt) = (0.0, 0.0, 0usize);
+            let (mut buy_15, mut sell_15) = (0.0, 0.0);
+            let cut_15 = ct.saturating_sub(15_000);
             for &(ts, usd, is_buy) in &self.agg_trades {
                 if ts >= ot && ts <= ct {
                     if is_buy { buy_u += usd; } else { sell_u += usd; }
+                    if ts >= cut_15 {
+                        if is_buy { buy_15 += usd; } else { sell_15 += usd; }
+                    }
                     cnt += 1;
                 }
             }
-            if cnt >= 4 && (buy_u + sell_u) > 0.0 {
-                tbr_est = (buy_u / (buy_u + sell_u)).clamp(0.0, 1.0);
+            let tot_u = buy_u + sell_u;
+            if cnt >= 4 && tot_u > 0.0 {
+                tbr_est = (buy_u / tot_u).clamp(0.0, 1.0);
+                let tot_15 = buy_15 + sell_15;
+                vol_15s_frac = (tot_15 / tot_u).clamp(0.0, 1.0);
+                if tot_15 > 0.0 {
+                    delta_15s_ratio = ((buy_15 - sell_15) / tot_15).clamp(-1.0, 1.0);
+                }
             }
         }
+        let bar_poc = if self.cur_bar_q_sum > 0.0 && self.cur_bar_pv_sum > 0.0 {
+            self.cur_bar_pv_sum / self.cur_bar_q_sum
+        } else {
+            (high_p + low_p + 2.0 * close_p) * 0.25
+        };
+        let mut bar_spread = self.last_spread_bp;
+        if !self.cur_bar_spread_bps.is_empty() {
+            let mut sp = std::mem::take(&mut self.cur_bar_spread_bps);
+            sp.sort_by(|a, b| a.total_cmp(b));
+            bar_spread = sp[sp.len() / 2];
+            self.last_spread_bp = bar_spread;
+        }
+        let bar_ticks = self.cur_bar_ticks as f64;
+        let liq_b = self.cur_bar_liq_buy_usd;
+        let liq_s = self.cur_bar_liq_sell_usd;
+        self.cur_bar_ticks = 0;
+        self.cur_bar_pv_sum = 0.0;
+        self.cur_bar_q_sum = 0.0;
+        self.cur_bar_liq_buy_usd = 0.0;
+        self.cur_bar_liq_sell_usd = 0.0;
+
         if self.closed_ml_bars.len() >= 1500 {
             self.closed_ml_bars.pop_front();
         }
@@ -554,6 +625,14 @@ impl VolStepEngine {
             v: if close_p > 0.0 { quote_vol.max(0.0) / close_p } else { 0.0 },
             tbr: tbr_est,
             step_vv: vol_value.unwrap_or(0.0),
+            poc: bar_poc,
+            oi: 0.0,
+            liq_buy_usd: liq_b,
+            liq_sell_usd: liq_s,
+            tick_cnt: bar_ticks,
+            vol_15s_frac,
+            delta_15s_ratio,
+            spread_bp: bar_spread,
         });
 
         if is_step {
@@ -707,10 +786,26 @@ impl VolStepEngine {
         }
         let ts = if trade_ts_ms > 0 { trade_ts_ms } else { now_ms() };
         let notional = qty * price;
+        let is_buy = !is_buyer_maker;
+        self.cur_bar_ticks += 1;
+        self.cur_bar_pv_sum += price * qty;
+        self.cur_bar_q_sum += qty;
+        if let (Some(prev_px), Some(prev_buy)) = (self.last_tick_px, self.last_tick_is_buy) {
+            if prev_buy != is_buy && prev_px > 0.0 {
+                let sp = ((price - prev_px).abs() / price * 10_000.0).min(40.0);
+                if self.cur_bar_spread_bps.len() < 256 {
+                    self.cur_bar_spread_bps.push(sp);
+                }
+                self.last_spread_bp = sp;
+            }
+        }
+        self.last_tick_px = Some(price);
+        self.last_tick_is_buy = Some(is_buy);
+
         if self.agg_trades.len() >= 4000 {
             self.agg_trades.pop_front();
         }
-        self.agg_trades.push_back((ts, notional, !is_buyer_maker));
+        self.agg_trades.push_back((ts, notional, is_buy));
         self.fvg_engine.record_live_sample(price, notional);
         let cutoff = ts - 60_000;
         while self.agg_trades.front().is_some_and(|x| x.0 < cutoff) {

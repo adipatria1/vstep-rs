@@ -16,13 +16,19 @@ use crate::arbitrage_engine::{
 };
 use crate::binance_rest::BinanceClient;
 use crate::config::{parse_arb_stat_pairs, resolve_max_loss_usd, BotConfig};
-use crate::fvg_quant::{evaluate_fvg_er_coin, scan_fvg_er_candidates, scan_top_symbols};
+use crate::fvg_quant::{
+    evaluate_fvg_er_coin, scan_all_coin_shortlist_with_rest_fallback, scan_fvg_er_candidates,
+    scan_top_symbols,
+};
 use crate::market_workers::{
     account_loop, fast_close_and_fallback_worker, fetch_funding_info, fetch_open_interest_info,
-    fetch_warmup_klines, funding_fee_worker, open_interest_worker, setup_symbol, sync_server_time,
-    trade_loop, websocket_worker, MarketSlot, SharedMarketRegistry,
+    fetch_warmup_klines, fetch_warmup_klines_limit, funding_fee_worker, open_interest_worker,
+    setup_symbol, sync_server_time, trade_loop, websocket_worker, MarketSlot, SharedMarketRegistry,
 };
-use crate::ml_quant::{parse_klines_to_ml_bars, train_atr_ml_from_histories, MlBar};
+use crate::ml_quant::{
+    compute_live_heatmap_rows, evaluate_coin_scalp_quality, parse_klines_to_ml_bars,
+    train_atr_ml_from_histories, train_scalp_ml_from_histories, HeatmapEvalCfg, MlBar,
+};
 use crate::state::{dstr, now_ms, quantize, BotContext, DEMO_REST_URL, LIVE_REST_URL};
 use crate::trader_engine::SymbolTrader;
 use crate::trader_strategies::{is_aq_strategy, StratCfg, HEDGE_MAX_MARGIN_PCT};
@@ -99,7 +105,14 @@ fn resolve_ind(ind_type: &str, def_lm: &str, def_vt: &str) -> (String, String) {
     }
 }
 
-fn build_global_strat_cfg(cfg: &BotConfig, is_live: bool, is_fvg_er: bool, is_atr_wide_mode: bool, coin_mode: &str) -> StratCfg {
+fn build_global_strat_cfg(
+    cfg: &BotConfig,
+    is_live: bool,
+    is_fvg_er: bool,
+    is_atr_wide_mode: bool,
+    is_atr_scalp_mode: bool,
+    coin_mode: &str,
+) -> StratCfg {
     let base_url = if is_live { LIVE_REST_URL } else { DEMO_REST_URL };
     let hedge = cfg.pos_mode.eq_ignore_ascii_case("hedge");
     let leverage_mode = if cfg.leverage_mode.eq_ignore_ascii_case("auto_max") {
@@ -116,14 +129,15 @@ fn build_global_strat_cfg(cfg: &BotConfig, is_live: bool, is_fvg_er: bool, is_at
         "fvg_er_quant"
     } else if is_atr_wide_mode {
         "atr_wide"
+    } else if is_atr_scalp_mode {
+        "atr_scalp"
     } else {
         cfg.trail_strategy.trim()
     };
     let trail_strategy = match raw_strat.to_ascii_lowercase().as_str() {
         "classic" | "single" | "stepped" | "hybrid" | "tp_runner" | "auto_quant"
-        | "auto_quant_v2" | "follow_sr" | "sr_flip" | "fvg_er_quant" | "atr_wide" => {
-            raw_strat.to_ascii_lowercase()
-        }
+        | "auto_quant_v2" | "follow_sr" | "sr_flip" | "fvg_er_quant" | "atr_wide"
+        | "atr_scalp" => raw_strat.to_ascii_lowercase(),
         _ => "classic".into(),
     };
     let sr_shift_mode = if cfg.sr_shift_mode.eq_ignore_ascii_case("current") {
@@ -236,6 +250,25 @@ fn build_global_strat_cfg(cfg: &BotConfig, is_live: bool, is_fvg_er: bool, is_at
         atr_max_hold_bars: cfg.atr_max_hold_bars.min(5000),
         atr_ml_enabled: cfg.atr_ml_enabled,
         atr_ml_top_pct: cfg.atr_ml_top_pct.clamp(5.0, 95.0),
+        scalp_tp1_size: (cfg.scalp_tp1_size_pct / 100.0).clamp(0.10, 0.90),
+        scalp_tp1_mult: cfg.scalp_tp1_mult.clamp(0.10, 5.0),
+        scalp_sl_mult: cfg.scalp_sl_mult.clamp(0.20, 10.0),
+        scalp_act_mult: cfg.scalp_act_mult.clamp(0.20, 10.0),
+        scalp_cb_mult: cfg.scalp_cb_mult.clamp(0.05, 5.0),
+        scalp_max_hold_bars: cfg.scalp_max_hold_bars.min(5000),
+        scalp_min_step_bp: cfg.scalp_min_step_bp.clamp(0.0, 500.0),
+        scalp_max_atr_bp: cfg.scalp_max_atr_bp.clamp(5.0, 2000.0),
+        scalp_max_spread_bp: cfg.scalp_max_spread_bp.clamp(1.0, 200.0),
+        scalp_hm_min_rank: cfg.scalp_hm_min_rank.clamp(0.0, 1.0),
+        scalp_ml_enabled: cfg.scalp_ml_enabled,
+        scalp_ml_min_prob: cfg.scalp_ml_min_prob.clamp(0.30, 0.95),
+        scalp_ml_min_ret_bp: cfg.scalp_ml_min_ret_bp.clamp(-50.0, 500.0),
+        scalp_anti_destroyer: cfg.scalp_anti_destroyer,
+        scalp_max_step_bp: cfg.scalp_max_step_bp.clamp(0.0, 1000.0),
+        scalp_max_loss_roi_pct: cfg.scalp_max_loss_roi_pct.clamp(0.0, 500.0),
+        scalp_min_coin_pf: cfg.scalp_min_coin_pf.clamp(0.0, 5.0),
+        scalp_coin_max_dd_mult: cfg.scalp_coin_max_dd_mult.clamp(0.0, 20.0),
+        scalp_scan_all_coins: cfg.scalp_scan_all_coins,
     }
 }
 
@@ -271,6 +304,7 @@ fn apply_coin_override_strat(
             low.as_str(),
             "classic" | "single" | "stepped" | "hybrid" | "tp_runner" | "auto_quant"
             | "auto_quant_v2" | "follow_sr" | "sr_flip" | "fvg_er_quant" | "atr_wide"
+            | "atr_scalp"
         ) {
             s.trail_strategy = low;
         }
@@ -281,6 +315,25 @@ fn apply_coin_override_strat(
     if let Some(v) = ov_usize(ov, "atr_max_hold_bars") { s.atr_max_hold_bars = v.min(5000); }
     if let Some(v) = ov_bool(ov, "atr_ml_enabled") { s.atr_ml_enabled = v; }
     if let Some(v) = ov_f64(ov, "atr_ml_top_pct") { s.atr_ml_top_pct = v.clamp(5.0, 95.0); }
+    if let Some(v) = ov_f64(ov, "scalp_tp1_size_pct") { s.scalp_tp1_size = (v / 100.0).clamp(0.10, 0.90); }
+    if let Some(v) = ov_f64(ov, "scalp_tp1_mult") { s.scalp_tp1_mult = v.clamp(0.10, 5.0); }
+    if let Some(v) = ov_f64(ov, "scalp_sl_mult") { s.scalp_sl_mult = v.clamp(0.20, 10.0); }
+    if let Some(v) = ov_f64(ov, "scalp_act_mult") { s.scalp_act_mult = v.clamp(0.20, 10.0); }
+    if let Some(v) = ov_f64(ov, "scalp_cb_mult") { s.scalp_cb_mult = v.clamp(0.05, 5.0); }
+    if let Some(v) = ov_usize(ov, "scalp_max_hold_bars") { s.scalp_max_hold_bars = v.min(5000); }
+    if let Some(v) = ov_f64(ov, "scalp_min_step_bp") { s.scalp_min_step_bp = v.clamp(0.0, 500.0); }
+    if let Some(v) = ov_f64(ov, "scalp_max_atr_bp") { s.scalp_max_atr_bp = v.clamp(5.0, 2000.0); }
+    if let Some(v) = ov_f64(ov, "scalp_max_spread_bp") { s.scalp_max_spread_bp = v.clamp(1.0, 200.0); }
+    if let Some(v) = ov_f64(ov, "scalp_hm_min_rank") { s.scalp_hm_min_rank = v.clamp(0.0, 1.0); }
+    if let Some(v) = ov_bool(ov, "scalp_ml_enabled") { s.scalp_ml_enabled = v; }
+    if let Some(v) = ov_f64(ov, "scalp_ml_min_prob") { s.scalp_ml_min_prob = v.clamp(0.30, 0.95); }
+    if let Some(v) = ov_f64(ov, "scalp_ml_min_ret_bp") { s.scalp_ml_min_ret_bp = v.clamp(-50.0, 500.0); }
+    if let Some(v) = ov_bool(ov, "scalp_anti_destroyer") { s.scalp_anti_destroyer = v; }
+    if let Some(v) = ov_f64(ov, "scalp_max_step_bp") { s.scalp_max_step_bp = v.clamp(0.0, 1000.0); }
+    if let Some(v) = ov_f64(ov, "scalp_max_loss_roi_pct") { s.scalp_max_loss_roi_pct = v.clamp(0.0, 500.0); }
+    if let Some(v) = ov_f64(ov, "scalp_min_coin_pf") { s.scalp_min_coin_pf = v.clamp(0.0, 5.0); }
+    if let Some(v) = ov_f64(ov, "scalp_coin_max_dd_mult") { s.scalp_coin_max_dd_mult = v.clamp(0.0, 20.0); }
+    if let Some(v) = ov_bool(ov, "scalp_scan_all_coins") { s.scalp_scan_all_coins = v; }
     if let Some(sm) = ov_str(ov, "sr_shift_mode") {
         if sm.eq_ignore_ascii_case("prior") || sm.eq_ignore_ascii_case("current") {
             s.sr_shift_mode = sm.to_ascii_lowercase();
@@ -811,6 +864,7 @@ impl BotRunner {
 
         let is_fvg_er = cfg.bot_mode.trim().eq_ignore_ascii_case("fvg_er_quant");
         let is_atr_wide_mode = cfg.bot_mode.trim().eq_ignore_ascii_case("atr_wide_ml");
+        let is_atr_scalp_mode = cfg.bot_mode.trim().eq_ignore_ascii_case("atr_scalp_ml");
         let custom_active_symbols: Vec<String> = cfg
             .coin_overrides
             .iter()
@@ -834,7 +888,7 @@ impl BotRunner {
                 "global".into()
             }
         };
-        let use_custom_profile = !is_fvg_er && !is_atr_wide_mode && exec_profile == "custom";
+        let use_custom_profile = !is_fvg_er && !is_atr_wide_mode && !is_atr_scalp_mode && exec_profile == "custom";
 
         let mut coin_mode = if is_fvg_er {
             cfg.fvg_coin_source.trim().to_ascii_lowercase()
@@ -844,6 +898,7 @@ impl BotRunner {
         let max_active_coins = cfg.max_active_coins;
         let scanner_rescan_min = cfg.scanner_rescan_min.clamp(0.0, 1440.0);
 
+        let mut kline_cache: HashMap<String, Vec<Value>> = HashMap::new();
         let mut symbols: Vec<String>;
         if is_fvg_er {
             let ex_lbl = if cfg.fvg_exit_mode == "fvg_cut_zone_or_sr" {
@@ -938,18 +993,58 @@ impl BotRunner {
                 );
             }
 
-            if matches!(coin_mode.as_str(), "top_gainers" | "top_losers" | "top_gainers_losers") {
+            if is_atr_scalp_mode && coin_mode != "manual" {
+                let tmp_strat = build_global_strat_cfg(
+                    &cfg,
+                    is_live,
+                    is_fvg_er,
+                    is_atr_wide_mode,
+                    is_atr_scalp_mode,
+                    &coin_mode,
+                );
+                let tmp_iv = cfg.interval.trim().to_ascii_lowercase();
+                let scanned = self
+                    .select_atr_scalp_pool(
+                        &cfg,
+                        &tmp_strat,
+                        &coin_mode,
+                        &tmp_iv,
+                        "Anchor",
+                        "ATR",
+                        20,
+                        &mut kline_cache,
+                        None,
+                    )
+                    .await;
+                if !scanned.is_empty() {
+                    symbols = scanned;
+                } else {
+                    symbols = parse_csv_upper(&cfg.symbols)
+                        .into_iter()
+                        .map(ensure_usdt_suffix)
+                        .collect();
+                    if symbols.is_empty() {
+                        symbols.push("BTCUSDT".into());
+                    }
+                }
+            } else if matches!(coin_mode.as_str(), "all_coins" | "top_gainers" | "top_losers" | "top_gainers_losers") {
                 self.ctx.write().await.add_log(
                     format!("🔍 Menjalankan Scanner Binance Futures: Mode {}...", coin_mode),
                     "cyan",
                     "info",
                 );
-                let scan_lim = if is_atr_wide_mode && max_active_coins > 0 {
+                let scan_lim = if is_atr_scalp_mode {
+                    20
+                } else if is_atr_wide_mode && max_active_coins > 0 {
                     max_active_coins.clamp(1, 20)
                 } else {
                     10
                 };
-                let scanned = scan_top_symbols(&self.http, &coin_mode, scan_lim).await;
+                let scanned = if coin_mode == "all_coins" {
+                    scan_all_coin_shortlist_with_rest_fallback(&self.http, &self.ctx, 12.0, scan_lim).await
+                } else {
+                    scan_top_symbols(&self.http, &coin_mode, scan_lim).await
+                };
                 if !scanned.is_empty() {
                     symbols = scanned;
                     self.ctx.write().await.add_log(
@@ -999,7 +1094,7 @@ impl BotRunner {
         let interval = cfg.interval.trim().to_ascii_lowercase();
         let (line_mode, vol_type) = if is_fvg_er {
             ("Anchor".into(), "ER".into())
-        } else if is_atr_wide_mode {
+        } else if is_atr_wide_mode || is_atr_scalp_mode {
             ("Anchor".into(), "ATR".into())
         } else {
             resolve_ind(&cfg.ind_type, &cfg.line_mode, &cfg.vol_type)
@@ -1017,7 +1112,14 @@ impl BotRunner {
             );
         }
 
-        let mut global_strat = build_global_strat_cfg(&cfg, is_live, is_fvg_er, is_atr_wide_mode, &coin_mode);
+        let mut global_strat = build_global_strat_cfg(
+            &cfg,
+            is_live,
+            is_fvg_er,
+            is_atr_wide_mode,
+            is_atr_scalp_mode,
+            &coin_mode,
+        );
 
         let any_custom_hedge = use_custom_profile
             && cfg.coin_overrides.values().any(|v| {
@@ -1264,10 +1366,30 @@ impl BotRunner {
                         && ov_bool(ov, "atr_ml_enabled").unwrap_or(global_strat.atr_ml_enabled)
                 })
             });
+        let needs_scalp_ml = (global_strat.trail_strategy == "atr_scalp" && global_strat.scalp_ml_enabled)
+            || cfg.coin_overrides.values().any(|v| {
+                v.as_object().is_some_and(|ov| {
+                    ov.get("custom").and_then(|b| b.as_bool()).unwrap_or(false)
+                        && ov_str(ov, "trail_strategy").is_some_and(|t| t.eq_ignore_ascii_case("atr_scalp"))
+                        && ov_bool(ov, "scalp_ml_enabled").unwrap_or(global_strat.scalp_ml_enabled)
+                })
+            });
 
-        if needs_atr_ml {
-            self.refresh_atr_ml_model(&cfg, &global_strat, &line_mode, &vol_type, &interval, None, Some(&engines)).await;
+        if needs_atr_ml || needs_scalp_ml {
+            self.refresh_ml_models(
+                &cfg,
+                &global_strat,
+                &line_mode,
+                &vol_type,
+                &interval,
+                None,
+                Some(&engines),
+                needs_atr_ml,
+                needs_scalp_ml,
+            )
+            .await;
         }
+        self.refresh_heatmap_snapshot(&global_strat, None, Some(&engines)).await;
 
         let registry: SharedMarketRegistry = Arc::new(RwLock::new(HashMap::new()));
         let mut traders: Vec<Arc<SymbolTrader>> = Vec::with_capacity(symbols.len());
@@ -1358,21 +1480,31 @@ impl BotRunner {
         handles.push(tokio::spawn(open_interest_worker(self.http.clone(), Arc::clone(&self.ctx), Arc::clone(&registry))).abort_handle());
         handles.push(tokio::spawn(Arc::clone(self).session_guard_worker()).abort_handle());
 
-        if needs_atr_ml {
+        if needs_atr_ml || needs_scalp_ml {
             handles.push(
-                tokio::spawn(Arc::clone(self).atr_ml_refresh_worker(
+                tokio::spawn(Arc::clone(self).ml_refresh_worker(
                     cfg.clone(),
                     global_strat.clone(),
                     line_mode.clone(),
                     vol_type.clone(),
                     interval.clone(),
                     registry.clone(),
+                    needs_atr_ml,
+                    needs_scalp_ml,
                 ))
                 .abort_handle(),
             );
         }
+        handles.push(
+            tokio::spawn(Arc::clone(self).heatmap_refresh_worker(
+                global_strat.clone(),
+                registry.clone(),
+            ))
+            .abort_handle(),
+        );
 
-        if (matches!(coin_mode.as_str(), "top_gainers" | "top_losers" | "top_gainers_losers")
+        if (matches!(coin_mode.as_str(), "all_coins" | "top_gainers" | "top_losers" | "top_gainers_losers")
+            || (is_atr_scalp_mode && coin_mode != "manual")
             || (is_fvg_er && coin_mode == "all_liquid"))
             && scanner_rescan_min > 0.0
         {
@@ -1383,12 +1515,14 @@ impl BotRunner {
                     scanner_rescan_min,
                     is_fvg_er,
                     is_atr_wide_mode,
+                    is_atr_scalp_mode,
                     interval.clone(),
                     line_mode,
                     vol_type,
                     global_strat,
                     registry.clone(),
                     client,
+                    kline_cache,
                 ))
                 .abort_handle(),
             );
@@ -1418,8 +1552,302 @@ impl BotRunner {
         Ok(())
     }
 
+    async fn refresh_heatmap_snapshot(
+        &self,
+        strat: &StratCfg,
+        registry: Option<&SharedMarketRegistry>,
+        engines: Option<&HashMap<String, Arc<RwLock<VolStepEngine>>>>,
+    ) {
+        let oi_deltas: HashMap<String, f64>;
+        let muted_syms: HashSet<String>;
+        {
+            let cur_t = now_ms();
+            let c = self.ctx.read().await;
+            oi_deltas = c.oi.iter().map(|(k, v)| (k.clone(), v.delta_pct)).collect();
+            muted_syms = c
+                .scalp_coin_muted_until
+                .iter()
+                .filter_map(|(k, &until)| if until > cur_t { Some(k.clone()) } else { None })
+                .collect();
+        }
+
+        struct SymSnap {
+            sym: String,
+            last_px: f64,
+            chg_24h: f64,
+            bars: Vec<MlBar>,
+            step_vv: f64,
+            oi_d: f64,
+            spread_fb: f64,
+        }
+
+        fn bars_per_day(iv: &str) -> usize {
+            match iv.trim() {
+                "1m" => 1440,
+                "3m" => 480,
+                "5m" => 288,
+                "15m" => 96,
+                "30m" => 48,
+                "1h" => 24,
+                "2h" => 12,
+                "4h" => 6,
+                "1d" => 1,
+                _ => 1440,
+            }
+        }
+
+        let mut snaps: Vec<SymSnap> = Vec::new();
+        if let Some(engs) = engines {
+            for (sym, earc) in engs {
+                let e = earc.read().await;
+                let bars: Vec<MlBar> = e.closed_ml_bars.iter().copied().collect();
+                let last_px = e.live_close.or_else(|| bars.last().map(|b| b.c)).unwrap_or(0.0);
+                let ref_idx = bars.len().saturating_sub(bars_per_day(&e.interval));
+                let chg_24h = if bars.len() > 1 && bars[ref_idx].c > 0.0 && last_px > 0.0 {
+                    (last_px / bars[ref_idx].c - 1.0) * 100.0
+                } else {
+                    0.0
+                };
+                snaps.push(SymSnap {
+                    sym: sym.clone(),
+                    last_px,
+                    chg_24h,
+                    bars,
+                    step_vv: e.confirmed_vol_value.or(e.live_vol_value).unwrap_or(0.0),
+                    oi_d: *oi_deltas.get(sym).unwrap_or(&0.0),
+                    spread_fb: e.last_spread_bp,
+                });
+            }
+        } else if let Some(reg) = registry {
+            let slots: Vec<MarketSlot> = reg.read().await.values().cloned().collect();
+            for s in slots {
+                let e = s.eng.read().await;
+                let bars: Vec<MlBar> = e.closed_ml_bars.iter().copied().collect();
+                let last_px = e.live_close.or_else(|| bars.last().map(|b| b.c)).unwrap_or(0.0);
+                let ref_idx = bars.len().saturating_sub(bars_per_day(&e.interval));
+                let chg_24h = if bars.len() > 1 && bars[ref_idx].c > 0.0 && last_px > 0.0 {
+                    (last_px / bars[ref_idx].c - 1.0) * 100.0
+                } else {
+                    0.0
+                };
+                snaps.push(SymSnap {
+                    sym: s.sym.clone(),
+                    last_px,
+                    chg_24h,
+                    bars,
+                    step_vv: e.confirmed_vol_value.or(e.live_vol_value).unwrap_or(0.0),
+                    oi_d: *oi_deltas.get(&s.sym).unwrap_or(&0.0),
+                    spread_fb: e.last_spread_bp,
+                });
+            }
+        }
+
+        if snaps.is_empty() {
+            return;
+        }
+        let refs: Vec<(&str, f64, f64, &[MlBar], f64, f64, f64)> = snaps
+            .iter()
+            .map(|s| {
+                (
+                    s.sym.as_str(),
+                    s.last_px,
+                    s.chg_24h,
+                    s.bars.as_slice(),
+                    s.step_vv,
+                    s.oi_d,
+                    s.spread_fb,
+                )
+            })
+            .collect();
+        let eval_cfg = HeatmapEvalCfg {
+            line_mode: "Anchor",
+            tp1_size_frac: strat.scalp_tp1_size,
+            tp1_mult: strat.scalp_tp1_mult,
+            sl_mult: strat.scalp_sl_mult,
+            act_mult: strat.scalp_act_mult,
+            cb_mult: strat.scalp_cb_mult,
+            max_hold: strat.scalp_max_hold_bars,
+            min_step_bp: strat.scalp_min_step_bp,
+            max_step_bp: strat.scalp_max_step_bp,
+            max_atr_bp: strat.scalp_max_atr_bp,
+            max_spread_bp: strat.scalp_max_spread_bp,
+            min_coin_pf: strat.scalp_min_coin_pf,
+            anti_destroyer: strat.scalp_anti_destroyer,
+            muted_syms: &muted_syms,
+        };
+        let rows = compute_live_heatmap_rows(&refs, &eval_cfg);
+        self.ctx.write().await.heatmap_rows = rows;
+    }
+
     #[allow(clippy::too_many_arguments)]
-    async fn refresh_atr_ml_model(
+    async fn select_atr_scalp_pool(
+        &self,
+        cfg: &BotConfig,
+        strat: &StratCfg,
+        coin_mode: &str,
+        interval: &str,
+        line_mode: &str,
+        vol_type: &str,
+        pool_size: usize,
+        kline_cache: &mut HashMap<String, Vec<Value>>,
+        registry: Option<&SharedMarketRegistry>,
+    ) -> Vec<String> {
+        let shortlist = if coin_mode == "all_coins" || strat.scalp_scan_all_coins {
+            scan_all_coin_shortlist_with_rest_fallback(&self.http, &self.ctx, 12.0, 35).await
+        } else {
+            scan_top_symbols(&self.http, coin_mode, 35).await
+        };
+        if shortlist.is_empty() {
+            return Vec::new();
+        }
+
+        let (muted_syms, used_w) = {
+            let cur_t = now_ms();
+            let c = self.ctx.read().await;
+            let mut m = HashSet::new();
+            for (k, &until) in &c.scalp_coin_muted_until {
+                if until > cur_t {
+                    m.insert(k.clone());
+                }
+            }
+            (m, c.used_weight_1m)
+        };
+
+        let mut incumbent_bars: HashMap<String, Vec<MlBar>> = HashMap::new();
+        if let Some(reg) = registry {
+            let slots: Vec<MarketSlot> = reg.read().await.values().cloned().collect();
+            for s in slots {
+                let e = s.eng.read().await;
+                let bv: Vec<MlBar> = e.closed_ml_bars.iter().copied().collect();
+                if !bv.is_empty() {
+                    incumbent_bars.insert(s.sym.clone(), bv);
+                }
+            }
+        }
+
+        let mut candidates_order: Vec<String> = Vec::with_capacity(55);
+        let mut seen = HashSet::new();
+        for s in incumbent_bars.keys() {
+            if seen.insert(s.clone()) {
+                candidates_order.push(s.clone());
+            }
+        }
+        for s in shortlist {
+            if seen.insert(s.clone()) {
+                candidates_order.push(s);
+            }
+        }
+
+        let mut scored: Vec<(String, f64, bool, f64, f64)> = Vec::new();
+        let mut rej_cnt = 0usize;
+        for sym in &candidates_order {
+            if strat.scalp_anti_destroyer && muted_syms.contains(sym) {
+                rej_cnt += 1;
+                continue;
+            }
+            let is_incumbent = incumbent_bars.contains_key(sym);
+            let bars = if let Some(bv) = incumbent_bars.get(sym) {
+                bv.clone()
+            } else {
+                let cur_weight = self.ctx.read().await.used_weight_1m.max(used_w);
+                let has_cached = kline_cache.get(sym).is_some_and(|v| v.len() >= 300);
+                if cur_weight < 1200 {
+                    if has_cached {
+                        if let Ok(fresh) = fetch_warmup_klines_limit(&self.http, &self.ctx, sym, interval, 15, true).await {
+                            if let Some(existing) = kline_cache.get_mut(sym) {
+                                let last_ot = existing
+                                    .last()
+                                    .and_then(|r| r.as_array())
+                                    .and_then(|a| a.first())
+                                    .and_then(|v| v.as_i64())
+                                    .unwrap_or(-1);
+                                for row in fresh {
+                                    let ot = row.as_array().and_then(|a| a.first()).and_then(|v| v.as_i64()).unwrap_or(-1);
+                                    if ot > last_ot {
+                                        existing.push(row);
+                                    }
+                                }
+                                if existing.len() > 1500 {
+                                    let cut = existing.len() - 1500;
+                                    existing.drain(..cut);
+                                }
+                            }
+                        }
+                    } else if let Ok(kl) = fetch_warmup_klines_limit(&self.http, &self.ctx, sym, interval, 499, true).await {
+                        if !kl.is_empty() {
+                            kline_cache.insert(sym.clone(), kl);
+                        }
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(55)).await;
+                }
+                let Some(kl) = kline_cache.get(sym) else {
+                    continue;
+                };
+                parse_klines_to_ml_bars(kl, line_mode, vol_type, cfg.vol_len, cfg.vol_mult)
+            };
+
+            let cq = evaluate_coin_scalp_quality(
+                &bars,
+                line_mode,
+                strat.scalp_tp1_size,
+                strat.scalp_tp1_mult,
+                strat.scalp_sl_mult,
+                strat.scalp_act_mult,
+                strat.scalp_cb_mult,
+                strat.scalp_max_hold_bars,
+            );
+            let bad_anti = strat.scalp_anti_destroyer
+                && ((strat.scalp_min_step_bp > 0.0 && cq.step_bp < strat.scalp_min_step_bp)
+                    || (strat.scalp_max_step_bp > 0.0 && cq.step_bp > strat.scalp_max_step_bp)
+                    || (strat.scalp_max_atr_bp > 0.0 && cq.atr14_bp > strat.scalp_max_atr_bp)
+                    || (strat.scalp_min_coin_pf > 0.0 && cq.valid_signals >= 4 && cq.coin_pf < strat.scalp_min_coin_pf));
+            if bad_anti {
+                rej_cnt += 1;
+                continue;
+            }
+            // Hysteresis bonus keeps healthy active coins unless a candidate is meaningfully stronger
+            let hyst_bonus = if is_incumbent { 0.20 } else { 0.0 };
+            scored.push((sym.clone(), cq.quality_score + hyst_bonus, is_incumbent, cq.coin_pf, cq.coin_wr_pct));
+        }
+
+        if kline_cache.len() > 80 {
+            let keep: HashSet<String> = candidates_order.iter().cloned().collect();
+            kline_cache.retain(|k, _| keep.contains(k));
+        }
+
+        scored.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let selected: Vec<String> = scored.iter().take(pool_size.max(1)).map(|x| x.0.clone()).collect();
+        let top_prev: Vec<String> = scored
+            .iter()
+            .take(4)
+            .map(|x| format!("{}(PF{:.2}/WR{:.0}%)", x.0, x.3, x.4))
+            .collect();
+        self.ctx.write().await.add_log(
+            format!(
+                "🔎 All-Coin Screener (ATR-Scalp): {} dievaluasi | {} ditolak Anti-Perusak | Top: {}",
+                candidates_order.len(),
+                rej_cnt,
+                top_prev.join(", ")
+            ),
+            "cyan",
+            "info",
+        );
+        selected
+    }
+
+    async fn heatmap_refresh_worker(
+        self: Arc<Self>,
+        strat: StratCfg,
+        registry: SharedMarketRegistry,
+    ) {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            self.refresh_heatmap_snapshot(&strat, Some(&registry), None).await;
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn refresh_ml_models(
         &self,
         cfg: &BotConfig,
         strat: &StratCfg,
@@ -1428,6 +1856,8 @@ impl BotRunner {
         interval: &str,
         registry: Option<&SharedMarketRegistry>,
         engines: Option<&HashMap<String, Arc<RwLock<VolStepEngine>>>>,
+        train_wide: bool,
+        train_scalp: bool,
     ) {
         let mut loaded_syms = HashSet::new();
         let mut histories: Vec<Vec<MlBar>> = Vec::new();
@@ -1487,42 +1917,81 @@ impl BotRunner {
         }
 
         let btc_ref = btc_bars.unwrap_or_default();
-        if let Some(trained) = train_atr_ml_from_histories(
-            &histories,
-            &btc_ref,
-            line_mode,
-            strat.atr_sl_mult,
-            strat.atr_act_mult,
-            strat.atr_cb_mult,
-            strat.atr_max_hold_bars,
-            strat.atr_ml_top_pct,
-            now_ms(),
-        ) {
-            let n_samp = trained.n_samples;
-            let cut = trained.threshold_bp;
-            let top_p = trained.top_pct;
-            let btc_r5 = trained.latest_btc_r5;
-            let mut c = self.ctx.write().await;
-            c.atr_ml_model = Some(trained);
-            c.add_log(
-                format!(
-                    "🧠 ATR-Wide ML Ridge aktif ({} koin, {} sampel S/R | Cutoff Top-{:.0}% >= {:+.1}bp | BTC r5={:+.1}bp)",
-                    histories.len(), n_samp, top_p, cut, btc_r5
-                ),
-                "bright_green",
-                "info",
-            );
-        } else {
-            self.ctx.write().await.add_log(
-                "⚠️ ATR-Wide ML: sampel S/R historis < 30, menunggu data cukup (entry ATR-Wide tetap aktif).",
-                "yellow",
-                "warning",
-            );
+        if train_wide {
+            if let Some(trained) = train_atr_ml_from_histories(
+                &histories,
+                &btc_ref,
+                line_mode,
+                strat.atr_sl_mult,
+                strat.atr_act_mult,
+                strat.atr_cb_mult,
+                strat.atr_max_hold_bars,
+                strat.atr_ml_top_pct,
+                now_ms(),
+            ) {
+                let n_samp = trained.n_samples;
+                let cut = trained.threshold_bp;
+                let top_p = trained.top_pct;
+                let btc_r5 = trained.latest_btc_r5;
+                let mut c = self.ctx.write().await;
+                c.atr_ml_model = Some(trained);
+                c.add_log(
+                    format!(
+                        "🧠 ATR-Wide ML Ridge aktif ({} koin, {} sampel S/R | Cutoff Top-{:.0}% >= {:+.1}bp | BTC r5={:+.1}bp)",
+                        histories.len(), n_samp, top_p, cut, btc_r5
+                    ),
+                    "bright_green",
+                    "info",
+                );
+            } else {
+                self.ctx.write().await.add_log(
+                    "⚠️ ATR-Wide ML: sampel S/R historis < 30, menunggu data cukup (entry ATR-Wide tetap aktif).",
+                    "yellow",
+                    "warning",
+                );
+            }
+        }
+
+        if train_scalp {
+            if let Some(trained) = train_scalp_ml_from_histories(
+                &histories,
+                &btc_ref,
+                line_mode,
+                strat.scalp_tp1_size,
+                strat.scalp_tp1_mult,
+                strat.scalp_sl_mult,
+                strat.scalp_act_mult,
+                strat.scalp_cb_mult,
+                strat.scalp_max_hold_bars,
+                now_ms(),
+            ) {
+                let n_samp = trained.n_samples;
+                let btc_r5 = trained.latest_btc_r5;
+                let btc_r15 = trained.latest_btc_r15;
+                let min_p = strat.scalp_ml_min_prob * 100.0;
+                let min_r = strat.scalp_ml_min_ret_bp;
+                let mut c = self.ctx.write().await;
+                c.scalp_ml_model = Some(trained);
+                c.add_log(
+                    format!(
+                        "🎯 ATR-Scalp Dual-ML (Ridge+GBDT) aktif ({} koin, {} sampel TP1 | Gate P>={:.0}%, E[r]>={:+.1}bp | BTC 5m={:+.1}bp 15m={:+.1}bp)",
+                        histories.len(), n_samp, min_p, min_r, btc_r5, btc_r15
+                    ),
+                    "bright_green",
+                    "info",
+                );
+            } else {
+                self.ctx.write().await.add_log(
+                    "⚠️ ATR-Scalp Dual-ML: sampel S/R historis < 30, menunggu data cukup (Anti-Gap + Heatmap tetap aktif).",
+                    "yellow",
+                    "warning",
+                );
+            }
         }
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn atr_ml_refresh_worker(
+    async fn ml_refresh_worker(
         self: Arc<Self>,
         cfg: BotConfig,
         strat: StratCfg,
@@ -1530,10 +1999,23 @@ impl BotRunner {
         vol_type: String,
         interval: String,
         registry: SharedMarketRegistry,
+        train_wide: bool,
+        train_scalp: bool,
     ) {
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(1800)).await;
-            self.refresh_atr_ml_model(&cfg, &strat, &line_mode, &vol_type, &interval, Some(&registry), None).await;
+            self.refresh_ml_models(
+                &cfg,
+                &strat,
+                &line_mode,
+                &vol_type,
+                &interval,
+                Some(&registry),
+                None,
+                train_wide,
+                train_scalp,
+            )
+            .await;
         }
     }
 
@@ -1545,12 +2027,14 @@ impl BotRunner {
         rescan_min: f64,
         is_fvg_er: bool,
         is_atr_wide_mode: bool,
+        is_atr_scalp_mode: bool,
         interval: String,
         line_mode: String,
         vol_type: String,
         global_strat: StratCfg,
         registry: SharedMarketRegistry,
         client: Arc<BinanceClient>,
+        mut kline_cache: HashMap<String, Vec<Value>>,
     ) {
         let wait_sec = (rescan_min * 60.0).max(60.0) as u64;
         loop {
@@ -1574,13 +2058,32 @@ impl BotRunner {
                 .into_iter()
                 .map(|r| r.symbol)
                 .collect()
+            } else if is_atr_scalp_mode && coin_mode != "manual" {
+                self.select_atr_scalp_pool(
+                    &cfg,
+                    &global_strat,
+                    &coin_mode,
+                    &interval,
+                    &line_mode,
+                    &vol_type,
+                    20,
+                    &mut kline_cache,
+                    Some(&registry),
+                )
+                .await
             } else {
-                let lim = if is_atr_wide_mode && global_strat.max_active_coins > 0 {
+                let lim = if is_atr_scalp_mode {
+                    20
+                } else if is_atr_wide_mode && global_strat.max_active_coins > 0 {
                     global_strat.max_active_coins.clamp(1, 20)
                 } else {
                     10
                 };
-                scan_top_symbols(&self.http, &coin_mode, lim).await
+                if coin_mode == "all_coins" {
+                    scan_all_coin_shortlist_with_rest_fallback(&self.http, &self.ctx, 12.0, lim).await
+                } else {
+                    scan_top_symbols(&self.http, &coin_mode, lim).await
+                }
             };
 
             if scanned.is_empty() {

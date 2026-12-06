@@ -207,6 +207,25 @@ pub struct ViewSummary {
     pub atr_max_hold_bars: usize,
     pub atr_ml_enabled: bool,
     pub atr_ml_top_pct: f64,
+    pub scalp_tp1_size_pct: f64,
+    pub scalp_tp1_mult: f64,
+    pub scalp_sl_mult: f64,
+    pub scalp_act_mult: f64,
+    pub scalp_cb_mult: f64,
+    pub scalp_max_hold_bars: usize,
+    pub scalp_min_step_bp: f64,
+    pub scalp_max_atr_bp: f64,
+    pub scalp_max_spread_bp: f64,
+    pub scalp_hm_min_rank: f64,
+    pub scalp_ml_enabled: bool,
+    pub scalp_ml_min_prob: f64,
+    pub scalp_ml_min_ret_bp: f64,
+    pub scalp_anti_destroyer: bool,
+    pub scalp_max_step_bp: f64,
+    pub scalp_max_loss_roi_pct: f64,
+    pub scalp_min_coin_pf: f64,
+    pub scalp_coin_max_dd_mult: f64,
+    pub scalp_scan_all_coins: bool,
 }
 
 impl Default for ViewSummary {
@@ -255,6 +274,25 @@ impl Default for ViewSummary {
             atr_max_hold_bars: 120,
             atr_ml_enabled: true,
             atr_ml_top_pct: 30.0,
+            scalp_tp1_size_pct: 50.0,
+            scalp_tp1_mult: 0.80,
+            scalp_sl_mult: 1.25,
+            scalp_act_mult: 1.30,
+            scalp_cb_mult: 0.50,
+            scalp_max_hold_bars: 120,
+            scalp_min_step_bp: 35.0,
+            scalp_max_atr_bp: 95.0,
+            scalp_max_spread_bp: 9.0,
+            scalp_hm_min_rank: 0.35,
+            scalp_ml_enabled: true,
+            scalp_ml_min_prob: 0.55,
+            scalp_ml_min_ret_bp: 2.0,
+            scalp_anti_destroyer: true,
+            scalp_max_step_bp: 130.0,
+            scalp_max_loss_roi_pct: 70.0,
+            scalp_min_coin_pf: 0.95,
+            scalp_coin_max_dd_mult: 2.0,
+            scalp_scan_all_coins: true,
         }
     }
 }
@@ -275,6 +313,97 @@ pub struct OiEntry {
     pub hist: VecDeque<(i64, f64)>,
     #[allow(dead_code)]
     pub updated_at_ms: i64,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct AllCoinTick {
+    pub symbol: String,
+    pub last_px: f64,
+    pub qvol_24h: f64,
+    pub chg_24h_pct: f64,
+    pub trades_24h: u64,
+    pub liq_events: VecDeque<(i64, f64)>,
+    pub checkpoints: VecDeque<(i64, f64, f64, u64)>,
+    pub updated_ms: i64,
+}
+
+impl AllCoinTick {
+    pub fn record_ws_tick(&mut self, sym: &str, ts_ms: i64, px: f64, qvol: f64, chg_pct: f64, trades: u64) {
+        if self.symbol.is_empty() {
+            self.symbol = sym.to_string();
+        }
+        self.last_px = px;
+        self.qvol_24h = qvol;
+        self.chg_24h_pct = chg_pct;
+        self.trades_24h = trades;
+        self.updated_ms = ts_ms;
+
+        let need_cp = self.checkpoints.back().is_none_or(|&(t, _, _, _)| ts_ms - t >= 15_000);
+        if need_cp {
+            self.checkpoints.push_back((ts_ms, px, qvol, trades));
+            while let Some(&(t, _, _, _)) = self.checkpoints.front() {
+                if ts_ms - t > 1_200_000 {
+                    self.checkpoints.pop_front();
+                } else {
+                    break;
+                }
+            }
+        }
+        while let Some(&(t, _)) = self.liq_events.front() {
+            if ts_ms - t > 300_000 {
+                self.liq_events.pop_front();
+            } else {
+                break;
+            }
+        }
+    }
+
+    pub fn record_liq(&mut self, sym: &str, ts_ms: i64, usd: f64) {
+        if self.symbol.is_empty() {
+            self.symbol = sym.to_string();
+        }
+        if usd > 0.0 {
+            self.liq_events.push_back((ts_ms, usd));
+        }
+        while let Some(&(t, _)) = self.liq_events.front() {
+            if ts_ms - t > 300_000 {
+                self.liq_events.pop_front();
+            } else {
+                break;
+            }
+        }
+    }
+
+    pub fn burst_15m_metrics(&self, now_ts_ms: i64) -> (f64, f64, f64) {
+        let liq_5m: f64 = self
+            .liq_events
+            .iter()
+            .filter(|&&(t, _)| now_ts_ms - t <= 300_000)
+            .map(|&(_, u)| u)
+            .sum();
+        let Some(&(base_t, base_px, base_qv, base_tr)) = self
+            .checkpoints
+            .iter()
+            .find(|&&(t, _, _, _)| now_ts_ms - t <= 900_000)
+            .or_else(|| self.checkpoints.front())
+        else {
+            return (0.0, 0.0, liq_5m);
+        };
+        let dt_min = ((now_ts_ms - base_t) as f64 / 60_000.0).max(1.0);
+        let px_chg_pct = if base_px > 0.0 && self.last_px > 0.0 {
+            ((self.last_px / base_px - 1.0) * 100.0).abs()
+        } else {
+            0.0
+        };
+        let dv = (self.qvol_24h - base_qv).max(0.0);
+        let avg_qv_per_min = (self.qvol_24h / 1440.0).max(1000.0);
+        let dtr = self.trades_24h.saturating_sub(base_tr) as f64;
+        let avg_tr_per_min = ((self.trades_24h as f64) / 1440.0).max(5.0);
+        let vol_burst = ((dv / dt_min) / avg_qv_per_min)
+            .max((dtr / dt_min) / avg_tr_per_min)
+            .clamp(0.0, 20.0);
+        (px_chg_pct, vol_burst, liq_5m)
+    }
 }
 
 pub struct BotContext {
@@ -307,6 +436,13 @@ pub struct BotContext {
     pub arb_traders: Vec<Arc<PairArbTrader>>,
     pub arb_cfg: Option<PairArbCfg>,
     pub atr_ml_model: Option<crate::ml_quant::TrainedAtrMl>,
+    pub scalp_ml_model: Option<crate::ml_quant::TrainedScalpMl>,
+    pub heatmap_rows: Vec<crate::ml_quant::HeatmapRow>,
+    pub all_coin_ticks: HashMap<String, AllCoinTick>,
+    pub scalp_coin_pnl: HashMap<String, f64>,
+    pub scalp_coin_muted_until: HashMap<String, i64>,
+    pub scalp_mute_events: VecDeque<i64>,
+    pub market_chop_until_ms: i64,
 }
 
 impl BotContext {
@@ -341,6 +477,13 @@ impl BotContext {
             arb_traders: Vec::new(),
             arb_cfg: None,
             atr_ml_model: None,
+            scalp_ml_model: None,
+            heatmap_rows: Vec::new(),
+            all_coin_ticks: HashMap::new(),
+            scalp_coin_pnl: HashMap::new(),
+            scalp_coin_muted_until: HashMap::new(),
+            scalp_mute_events: VecDeque::new(),
+            market_chop_until_ms: 0,
         };
         ctx.init_view_from_config(cfg);
         ctx
@@ -361,6 +504,13 @@ impl BotContext {
         self.arb_traders.clear();
         self.arb_cfg = None;
         self.atr_ml_model = None;
+        self.scalp_ml_model = None;
+        self.heatmap_rows.clear();
+        self.all_coin_ticks.clear();
+        self.scalp_coin_pnl.clear();
+        self.scalp_coin_muted_until.clear();
+        self.scalp_mute_events.clear();
+        self.market_chop_until_ms = 0;
         self.session_guard = SessionGuard {
             max_loss_usd: max_loss_usd.max(0.0),
             start_equity_usd: None,
@@ -455,6 +605,25 @@ impl BotContext {
             atr_max_hold_bars: cfg.atr_max_hold_bars,
             atr_ml_enabled: cfg.atr_ml_enabled,
             atr_ml_top_pct: cfg.atr_ml_top_pct,
+            scalp_tp1_size_pct: cfg.scalp_tp1_size_pct,
+            scalp_tp1_mult: cfg.scalp_tp1_mult,
+            scalp_sl_mult: cfg.scalp_sl_mult,
+            scalp_act_mult: cfg.scalp_act_mult,
+            scalp_cb_mult: cfg.scalp_cb_mult,
+            scalp_max_hold_bars: cfg.scalp_max_hold_bars,
+            scalp_min_step_bp: cfg.scalp_min_step_bp,
+            scalp_max_atr_bp: cfg.scalp_max_atr_bp,
+            scalp_max_spread_bp: cfg.scalp_max_spread_bp,
+            scalp_hm_min_rank: cfg.scalp_hm_min_rank,
+            scalp_ml_enabled: cfg.scalp_ml_enabled,
+            scalp_ml_min_prob: cfg.scalp_ml_min_prob,
+            scalp_ml_min_ret_bp: cfg.scalp_ml_min_ret_bp,
+            scalp_anti_destroyer: cfg.scalp_anti_destroyer,
+            scalp_max_step_bp: cfg.scalp_max_step_bp,
+            scalp_max_loss_roi_pct: cfg.scalp_max_loss_roi_pct,
+            scalp_min_coin_pf: cfg.scalp_min_coin_pf,
+            scalp_coin_max_dd_mult: cfg.scalp_coin_max_dd_mult,
+            scalp_scan_all_coins: cfg.scalp_scan_all_coins,
         };
     }
 
@@ -557,10 +726,38 @@ impl BotContext {
         cfg_sum.insert("atr_max_hold_bars".into(), json!(self.view.atr_max_hold_bars));
         cfg_sum.insert("atr_ml_enabled".into(), json!(self.view.atr_ml_enabled));
         cfg_sum.insert("atr_ml_top_pct".into(), json!(self.view.atr_ml_top_pct));
+        cfg_sum.insert("scalp_tp1_size_pct".into(), json!(self.view.scalp_tp1_size_pct));
+        cfg_sum.insert("scalp_tp1_mult".into(), json!(self.view.scalp_tp1_mult));
+        cfg_sum.insert("scalp_sl_mult".into(), json!(self.view.scalp_sl_mult));
+        cfg_sum.insert("scalp_act_mult".into(), json!(self.view.scalp_act_mult));
+        cfg_sum.insert("scalp_cb_mult".into(), json!(self.view.scalp_cb_mult));
+        cfg_sum.insert("scalp_max_hold_bars".into(), json!(self.view.scalp_max_hold_bars));
+        cfg_sum.insert("scalp_min_step_bp".into(), json!(self.view.scalp_min_step_bp));
+        cfg_sum.insert("scalp_max_atr_bp".into(), json!(self.view.scalp_max_atr_bp));
+        cfg_sum.insert("scalp_max_spread_bp".into(), json!(self.view.scalp_max_spread_bp));
+        cfg_sum.insert("scalp_hm_min_rank".into(), json!(self.view.scalp_hm_min_rank));
+        cfg_sum.insert("scalp_ml_enabled".into(), json!(self.view.scalp_ml_enabled));
+        cfg_sum.insert("scalp_ml_min_prob".into(), json!(self.view.scalp_ml_min_prob));
+        cfg_sum.insert("scalp_ml_min_ret_bp".into(), json!(self.view.scalp_ml_min_ret_bp));
+        cfg_sum.insert("scalp_anti_destroyer".into(), json!(self.view.scalp_anti_destroyer));
+        cfg_sum.insert("scalp_max_step_bp".into(), json!(self.view.scalp_max_step_bp));
+        cfg_sum.insert("scalp_max_loss_roi_pct".into(), json!(self.view.scalp_max_loss_roi_pct));
+        cfg_sum.insert("scalp_min_coin_pf".into(), json!(self.view.scalp_min_coin_pf));
+        cfg_sum.insert("scalp_coin_max_dd_mult".into(), json!(self.view.scalp_coin_max_dd_mult));
+        cfg_sum.insert("scalp_scan_all_coins".into(), json!(self.view.scalp_scan_all_coins));
+        let now_t = now_ms();
+        let muted_cnt = self.scalp_coin_muted_until.values().filter(|&&t| t > now_t).count();
+        cfg_sum.insert("scalp_muted_count".into(), json!(muted_cnt));
+        cfg_sum.insert("market_chop_active".into(), json!(self.market_chop_until_ms > now_t));
+        cfg_sum.insert("all_coin_pool_len".into(), json!(self.all_coin_ticks.len()));
         if let Some(ref m) = self.atr_ml_model {
             cfg_sum.insert("atr_ml_samples".into(), json!(m.n_samples));
             cfg_sum.insert("atr_ml_cutoff_bp".into(), json!((m.threshold_bp * 100.0).round() / 100.0));
             cfg_sum.insert("atr_ml_trained_at_ms".into(), json!(m.trained_at_ms));
+        }
+        if let Some(ref sm) = self.scalp_ml_model {
+            cfg_sum.insert("scalp_ml_samples".into(), json!(sm.n_samples));
+            cfg_sum.insert("scalp_ml_trained_at_ms".into(), json!(sm.trained_at_ms));
         }
 
         let arb_summary_json = json!({
@@ -585,6 +782,7 @@ impl BotContext {
             "account": account_json,
             "config_summary": Value::Object(cfg_sum),
             "market": [],
+            "heatmap": self.heatmap_rows,
             "trades": self.trades.iter().take(30).cloned().collect::<Vec<_>>(),
             "arb_pairs": [],
             "arb_trades": self.arb_trades.iter().take(50).cloned().collect::<Vec<_>>(),

@@ -1,0 +1,202 @@
+        <!-- VOLSTEP ATR-SCALP DUAL-ML + HEATMAP SECTION (MODULAR DEDICATED PANEL) -->
+        <div id="atrScalpModeSection" style="display: none;">
+          <div class="form-section">
+            <div class="form-section-title">1. Preset &amp; VolStep Anchor ATR</div>
+            <div class="form-group">
+              <div class="label-tip-row">
+                <label for="cfgAtrScalpPreset">Pilih Preset Riset (1m Tick-Validated)</label>
+                <button type="button" class="help-tip-btn" id="tipAtrScalpPreset" data-tip="Preset utama: 1m Anchor ATR (100/2.0x) + Partial TP1 50% @ 0.80x + BE(+12bp) + Dual-ML (Ridge + GBDT P>=0.55) + Heatmap Top-65% (OOS WR 66.8%)." aria-label="Tips Preset ATR-Scalp" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+              </div>
+              <select id="cfgAtrScalpPreset" class="form-select" onchange="applyAtrScalpPreset(this.value)">
+                <option value="scalp_100_2" selected>* 1m ATR 100/2.0x Dual-ML + Heatmap (WR 66.8% | High-Freq)</option>
+                <option value="scalp_200_1">1m ATR 200/1.0x Tight Step + Selective ML (P>=0.58)</option>
+                <option value="scalp_3m_safe">3m ATR 100/2.0x Low-Fee + Dual-ML (Konservatif)</option>
+                <option value="custom">Custom (Manual)</option>
+              </select>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="cfgScalpInterval">Timeframe Candle</label>
+                <select id="cfgScalpInterval" class="form-select" onchange="markAtrScalpCustom()">
+                  <option value="1m" selected>1m (Scalping Utama)</option>
+                  <option value="3m">3m (Low Fee Drag)</option>
+                  <option value="5m">5m (Swing Micro)</option>
+                  <option value="15m">15m (Wide)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <div class="label-tip-row">
+                  <label for="cfgScalpVolLen">ATR Length</label>
+                  <button type="button" class="help-tip-btn" data-tip="Panjang Wilder RMA ATR Anchor (100 untuk frekuensi tinggi, 200 untuk step lebih ketat)." aria-label="Tips ATR Length Scalp" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+                </div>
+                <input type="number" id="cfgScalpVolLen" class="form-input" min="20" max="500" step="10" value="100" onchange="markAtrScalpCustom()">
+              </div>
+            </div>
+
+            <div class="form-group" style="margin-top: 8px;">
+              <div class="label-tip-row">
+                <label for="cfgScalpVolMult">Anchor Step Multiplier (x ATR)</label>
+                <button type="button" class="help-tip-btn" data-tip="Lebar band VolStep = N x ATR (2.0 untuk ATR 100, 1.0 untuk ATR 200)." aria-label="Tips Multiplier Scalp" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+              </div>
+              <input type="number" id="cfgScalpVolMult" class="form-input" min="0.5" max="15" step="0.1" value="2.0" onchange="markAtrScalpCustom()">
+            </div>
+          </div>
+
+          <div class="form-section">
+            <div class="form-section-title">2. Pool 20 Koin Heatmap &amp; Slot Posisi</div>
+            <div class="form-group">
+              <div class="label-tip-row">
+                <label for="cfgScalpCoinMode">Sumber Koin Scanner</label>
+                <button type="button" class="help-tip-btn" data-tip="Top Gainers &amp; Losers memantau 20 koin teraktif sekaligus untuk peringkat Heatmap silang, sambil membatasi posisi terbuka sesuai Maks Koin." aria-label="Tips Sumber Koin Scalp" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+              </div>
+              <select id="cfgScalpCoinMode" class="form-select" onchange="switchScalpCoinSource(this.value); markAtrScalpCustom();">
+                <option value="all_coins" selected>* Scan All Coin (WS !ticker@arr + Anti-Perusak)</option>
+                <option value="top_gainers_losers">Top 10 Gainer + Top 10 Loser (20 Koin Heatmap)</option>
+                <option value="top_gainers">Top Gainers (24 Jam)</option>
+                <option value="top_losers">Top Losers (24 Jam)</option>
+                <option value="manual">Manual (Daftar Koin)</option>
+              </select>
+            </div>
+
+            <div id="secScalpManualCoins" class="form-group" style="display: none;">
+              <label for="cfgScalpManualSymbols">Daftar Simbol Manual</label>
+              <input type="text" id="cfgScalpManualSymbols" class="form-input" value="ETHUSDT, SOLUSDT, DOGEUSDT, SUIUSDT" placeholder="ETHUSDT, SOLUSDT, DOGEUSDT">
+            </div>
+
+            <div id="secScalpScannerInputs" class="form-row">
+              <div class="form-group">
+                <div class="label-tip-row">
+                  <label for="cfgScalpMaxCoins">Maks Posisi Simultan</label>
+                  <button type="button" class="help-tip-btn" data-tip="Pool tetap memantau hingga 20 koin Heatmap, sedangkan jumlah posisi terbuka bersamaan dibatasi angka ini (default 3)." aria-label="Tips Maks Koin Scalp" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+                </div>
+                <input type="number" id="cfgScalpMaxCoins" class="form-input" min="1" max="20" step="1" value="3" onchange="markAtrScalpCustom()">
+              </div>
+              <div class="form-group">
+                <div class="label-tip-row">
+                  <label for="cfgScalpRescanMin">Re-Scan Pool (Menit)</label>
+                  <button type="button" class="help-tip-btn" data-tip="Interval mengevaluasi ulang seluruh koin dan merotasi slot terbersih (rekomendasi 10m)." aria-label="Tips Re-Scan Scalp" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+                </div>
+                <input type="number" id="cfgScalpRescanMin" class="form-input" min="0" max="1440" step="5" value="10" onchange="markAtrScalpCustom()">
+              </div>
+            </div>
+          </div>
+
+          <div class="form-section">
+            <div class="form-section-title">3. Partial TP1 + BE(+12bp) + Runner Trailing</div>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="cfgScalpTp1SizePct">Porsi TP1 Limit (%)</label>
+                <input type="number" id="cfgScalpTp1SizePct" class="form-input" step="5" min="10" max="90" value="50" onchange="markAtrScalpCustom()">
+              </div>
+              <div class="form-group">
+                <label for="cfgScalpTp1Mult">Target TP1 (x Step)</label>
+                <input type="number" id="cfgScalpTp1Mult" class="form-input" step="0.05" min="0.2" max="5" value="0.80" onchange="markAtrScalpCustom()">
+              </div>
+            </div>
+            <div class="form-row" style="margin-top: 8px;">
+              <div class="form-group">
+                <label for="cfgScalpSlMult">SL Awal (x Step)</label>
+                <input type="number" id="cfgScalpSlMult" class="form-input" step="0.05" min="0.3" max="10" value="1.25" onchange="markAtrScalpCustom()">
+              </div>
+              <div class="form-group">
+                <label for="cfgScalpActMult">Aktivasi Runner (x Step)</label>
+                <input type="number" id="cfgScalpActMult" class="form-input" step="0.05" min="0.3" max="10" value="1.30" onchange="markAtrScalpCustom()">
+              </div>
+            </div>
+            <div class="form-row" style="margin-top: 8px;">
+              <div class="form-group">
+                <label for="cfgScalpCbMult">Callback Runner (x Step)</label>
+                <input type="number" id="cfgScalpCbMult" class="form-input" step="0.05" min="0.1" max="5" value="0.50" onchange="markAtrScalpCustom()">
+              </div>
+              <div class="form-group">
+                <label for="cfgScalpMaxHold">Max Hold (Bar)</label>
+                <input type="number" id="cfgScalpMaxHold" class="form-input" step="10" min="0" max="5000" value="120" onchange="markAtrScalpCustom()">
+              </div>
+            </div>
+          </div>
+
+          <div class="form-section">
+            <div class="form-section-title">4. Anti-Gap, Heatmap &amp; Dual-ML Gate (34 Fitur)</div>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="cfgScalpMinStepBp">Min Step (bp)</label>
+                <input type="number" id="cfgScalpMinStepBp" class="form-input" step="5" min="0" max="500" value="35" onchange="markAtrScalpCustom()">
+              </div>
+              <div class="form-group">
+                <label for="cfgScalpMaxAtrBp">Max ATR14 (bp/m)</label>
+                <input type="number" id="cfgScalpMaxAtrBp" class="form-input" step="5" min="10" max="1000" value="95" onchange="markAtrScalpCustom()">
+              </div>
+            </div>
+            <div class="form-row" style="margin-top: 8px;">
+              <div class="form-group">
+                <label for="cfgScalpMaxSpreadBp">Max Spread/Slip (bp)</label>
+                <input type="number" id="cfgScalpMaxSpreadBp" class="form-input" step="1" min="1" max="100" value="9" onchange="markAtrScalpCustom()">
+              </div>
+              <div class="form-group">
+                <div class="label-tip-row">
+                  <label for="cfgScalpHmMinRank">Min Heatmap Rank (0-1)</label>
+                  <button type="button" class="help-tip-btn" data-tip="0.35 = hanya koin Top-65% paling panas (aktivitas volume, ATR, ER30, &amp; OI/likuidasi)." aria-label="Tips Min Heatmap Rank" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+                </div>
+                <input type="number" id="cfgScalpHmMinRank" class="form-input" step="0.05" min="0" max="0.95" value="0.35" onchange="markAtrScalpCustom()">
+              </div>
+            </div>
+            <div class="form-row" style="margin-top: 8px; align-items: end;">
+              <div class="form-group">
+                <label style="display: flex; align-items: center; gap: 8px; font-size: 12px; cursor: pointer;">
+                  <input type="checkbox" id="chkScalpMlEnabled" checked style="width: 15px; height: 15px; accent-color: var(--color-cyan);">
+                  <span>Dual-ML (Ridge + GBDT 34 Fitur)</span>
+                </label>
+              </div>
+              <div class="form-group">
+                <label for="cfgScalpMlMinProb">Min P(Win) GBDT</label>
+                <input type="number" id="cfgScalpMlMinProb" class="form-input" step="0.01" min="0.30" max="0.95" value="0.55" onchange="markAtrScalpCustom()">
+              </div>
+            </div>
+            <div class="form-group" style="margin-top: 8px;">
+              <label for="cfgScalpMlMinRetBp">Min E[Return] Ridge (bp)</label>
+              <input type="number" id="cfgScalpMlMinRetBp" class="form-input" step="0.5" min="-20" max="200" value="2.0" onchange="markAtrScalpCustom()">
+            </div>
+          </div>
+
+          <div class="form-section">
+            <div class="form-section-title">5. Anti-Perusak &amp; Guard Leverage Tinggi</div>
+            <div class="form-group" style="margin-bottom: 8px;">
+              <div class="checkbox-tip-row">
+                <label class="dialog-checkbox-wrap" style="cursor: pointer; display: flex; align-items: center; gap: 8px;">
+                  <input type="checkbox" id="chkScalpAntiDestroyer" checked onchange="toggleScalpAntiDestroyer(this.checked); markAtrScalpCustom();">
+                  <span style="font-weight: 600; color: var(--text-primary);">Aktifkan Anti-Perusak (Enable / Disable)</span>
+                </label>
+                <button type="button" class="help-tip-btn" data-tip="Membatasi Step lebar di leverage tinggi, membatasi rugi per trade (% margin), menyaring koin Profit Factor rendah, dan jeda saat pasar choppy massal." aria-label="Tips Anti-Perusak" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+              </div>
+            </div>
+            <div id="secScalpAntiDestroyerInputs">
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="cfgScalpMaxStepBp">Max Step (bp)</label>
+                  <input type="number" id="cfgScalpMaxStepBp" class="form-input" step="10" min="0" max="500" value="130" onchange="markAtrScalpCustom()">
+                </div>
+                <div class="form-group">
+                  <div class="label-tip-row">
+                    <label for="cfgScalpMaxLossRoiPct">Max Rugi / Trade (% Margin)</label>
+                    <button type="button" class="help-tip-btn" data-tip="Batas maksimal rugi 1 SL terhadap margin (misal 70% = max -$0.70 per $1 margin meski leverage tinggi)." aria-label="Tips Max Rugi per Trade" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+                  </div>
+                  <input type="number" id="cfgScalpMaxLossRoiPct" class="form-input" step="5" min="0" max="300" value="70" onchange="markAtrScalpCustom()">
+                </div>
+              </div>
+              <div class="form-row" style="margin-top: 8px;">
+                <div class="form-group">
+                  <label for="cfgScalpMinCoinPf">Min Profit Factor Koin</label>
+                  <input type="number" id="cfgScalpMinCoinPf" class="form-input" step="0.05" min="0" max="3" value="0.95" onchange="markAtrScalpCustom()">
+                </div>
+                <div class="form-group">
+                  <div class="label-tip-row">
+                    <label for="cfgScalpCoinMaxDdMult">Cooldown DD Koin (x Margin)</label>
+                    <button type="button" class="help-tip-btn" data-tip="Bukan 2x kalah beruntun: koin baru diistirahatkan 45m jika rugi bersih kumulatif menyentuh N x margin." aria-label="Tips Cooldown DD Koin" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+                  </div>
+                  <input type="number" id="cfgScalpCoinMaxDdMult" class="form-input" step="0.5" min="0" max="10" value="2.0" onchange="markAtrScalpCustom()">
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>

@@ -112,7 +112,7 @@
             </button>
 
             <!-- KARTU 5: VOLSTEP ATR-WIDE + ML RIDGE -->
-            <button type="button" class="mode-hub-card mode-hub-card-wide" id="modeCardAtrWide" data-mode="atr_wide_ml" onclick="inspectSettingsMode('atr_wide_ml')">
+            <button type="button" class="mode-hub-card" id="modeCardAtrWide" data-mode="atr_wide_ml" onclick="inspectSettingsMode('atr_wide_ml')">
               <span class="mode-card-badge" id="hubBadgeAtrWide" style="display: none;">AKTIF</span>
               <div class="mode-card-icon" aria-hidden="true">
                 <svg width="40" height="40" viewBox="0 0 16 16" shape-rendering="crispEdges">
@@ -125,10 +125,25 @@
                   <rect x="3" y="3" width="2" height="4" fill="#ffd15c"/>
                 </svg>
               </div>
-              <div class="mode-card-text">
-                <div class="mode-card-title">ATR-Wide + ML</div>
-                <div class="mode-card-meta" id="hubMetaAtrWide">Memuat...</div>
+              <div class="mode-card-title">ATR-Wide + ML</div>
+              <div class="mode-card-meta" id="hubMetaAtrWide">Memuat...</div>
+            </button>
+
+            <!-- KARTU 6: ATR-SCALP DUAL-ML + HEATMAP -->
+            <button type="button" class="mode-hub-card" id="modeCardAtrScalp" data-mode="atr_scalp_ml" onclick="inspectSettingsMode('atr_scalp_ml')">
+              <span class="mode-card-badge" id="hubBadgeAtrScalp" style="display: none;">AKTIF</span>
+              <div class="mode-card-icon" aria-hidden="true">
+                <svg width="40" height="40" viewBox="0 0 16 16" shape-rendering="crispEdges">
+                  <rect width="16" height="16" fill="#250c4a"/>
+                  <rect x="2" y="2" width="5" height="5" fill="#fb7185"/>
+                  <rect x="9" y="2" width="5" height="5" fill="#4ade80"/>
+                  <rect x="2" y="9" width="5" height="5" fill="#ffd15c"/>
+                  <rect x="9" y="9" width="5" height="5" fill="#38bdf8"/>
+                  <rect x="6" y="6" width="4" height="4" fill="#ffffff"/>
+                </svg>
               </div>
+              <div class="mode-card-title">ATR-Scalp ML</div>
+              <div class="mode-card-meta" id="hubMetaAtrScalp">Memuat...</div>
             </button>
           </div>
         </div><!-- /#settingsHubView -->
@@ -200,6 +215,7 @@
         <div id="tradeModeMainWrap">
         {% include 'partials/settings_fvg_er.html' %}
         {% include 'partials/settings_atr_wide.html' %}
+        {% include 'partials/settings_atr_scalp.html' %}
         <div id="legacyVolStepSection">
         <!-- INSTRUMEN & TIMEFRAME -->
         <div class="form-section">
@@ -390,6 +406,7 @@
               <option value="follow_sr">Follow Step SR (1-Step SL)</option>
               <option value="sr_flip">Pure S/R Hold &amp; Flip</option>
               <option value="atr_wide">ATR-Wide (1.2/1.5/0.6 + ML Top-30%)</option>
+              <option value="atr_scalp">ATR-Scalp (TP1 50% + BE + Dual-ML)</option>
               <option value="single_roi">Single Net ROI Trail (% Margin)</option>
             </select>
           </div>

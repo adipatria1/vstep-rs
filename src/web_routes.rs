@@ -727,6 +727,10 @@ mod tests {
         assert!(html.contains("<!DOCTYPE html>") || html.contains("<html"));
         assert!(!html.contains("{% include"));
         assert!(html.contains("settings-drawer") || html.contains("settingsBackdrop"));
+        assert!(html.contains("modeCardAtrScalp"));
+        assert!(html.contains("atrScalpModeSection"));
+        assert!(html.contains("chkScalpAntiDestroyer"));
+        assert!(html.contains("heatmapSection"));
 
         let js_resp = router
             .oneshot(
@@ -807,6 +811,31 @@ mod tests {
         assert_eq!(atr_cfg.vol_type, "ATR");
         assert_eq!(atr_cfg.line_mode, "Anchor");
         assert_eq!(atr_cfg.trail_strategy, "atr_wide");
+
+        // Verify dedicated atr_scalp_ml mode normalization via merge_and_normalize_config
+        let scalp_patch = json!({
+            "bot_mode": "atr_scalp_ml",
+            "interval": "1m",
+            "vol_len": 100,
+            "vol_mult": 2.0,
+            "scalp_tp1_size_pct": 50.0,
+            "scalp_tp1_mult": 0.80,
+            "scalp_ml_min_prob": 0.55,
+            "scalp_anti_destroyer": false,
+            "scalp_max_step_bp": 140.0,
+            "scalp_max_loss_roi_pct": 65.0
+        });
+        let scalp_cfg = merge_and_normalize_config(&disk_cfg, scalp_patch.as_object().unwrap()).unwrap();
+        assert_eq!(scalp_cfg.bot_mode, "atr_scalp_ml");
+        assert_eq!(scalp_cfg.ind_type, "anchor_atr");
+        assert_eq!(scalp_cfg.vol_type, "ATR");
+        assert_eq!(scalp_cfg.line_mode, "Anchor");
+        assert_eq!(scalp_cfg.trail_strategy, "atr_scalp");
+        assert!((scalp_cfg.scalp_tp1_size_pct - 50.0).abs() < 1e-6);
+        assert!((scalp_cfg.scalp_ml_min_prob - 0.55).abs() < 1e-6);
+        assert!(!scalp_cfg.scalp_anti_destroyer);
+        assert!((scalp_cfg.scalp_max_step_bp - 140.0).abs() < 1e-6);
+        assert!((scalp_cfg.scalp_max_loss_roi_pct - 65.0).abs() < 1e-6);
     }
 
     #[tokio::test]

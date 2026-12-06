@@ -14,10 +14,10 @@ use crate::state::{dstr, fmt_usd, format_utc_hms_and_full, now_ms, quantize, Bot
 use crate::trader_strategies::{
     aq_allow_sr_exit, aq_v2_allow_entry, calc_act_price, calc_cb_price_pct,
     calc_follow_sr_sl, calc_funding_condition, calc_net_roi, calc_roi_px, calc_tp_runner_be_px,
-    calc_tp_runner_target_px, eval_trail_tick, fmt_price, format_close_reason,
-    fvg_leg_exit_reason, get_funding_snapshot, init_atr_wide_leg, init_auto_quant_leg,
-    is_aq_strategy, quantize_f64, Leg, LogLine, PendingFvgMeta, StratCfg, HEDGE_MAX_MARGIN_PCT,
-    MIN_LEG_MARGIN_USDT, MIN_LEG_NOTIONAL_USDT,
+    calc_tp_runner_target_px, clamp_scalp_risk_sl, eval_trail_tick, fmt_price,
+    format_close_reason, fvg_leg_exit_reason, get_funding_snapshot, init_atr_scalp_leg,
+    init_atr_wide_leg, init_auto_quant_leg, is_aq_strategy, quantize_f64, Leg, LogLine,
+    PendingFvgMeta, StratCfg, HEDGE_MAX_MARGIN_PCT, MIN_LEG_MARGIN_USDT, MIN_LEG_NOTIONAL_USDT,
 };
 use crate::volstep_engine::VolStepEngine;
 
@@ -429,7 +429,7 @@ impl SymbolTrader {
             return;
         }
 
-        if !self.cfg.live_sr_cut_loss {
+        if !self.cfg.live_sr_cut_loss || self.cfg.trail_strategy == "atr_scalp" {
             return;
         }
 
@@ -653,9 +653,10 @@ impl SymbolTrader {
                     return;
                 }
             } else {
-                if self.cfg.trail_strategy == "atr_wide" {
+                if self.cfg.trail_strategy == "atr_wide" || self.cfg.trail_strategy == "atr_scalp" {
+                    let lbl = if self.cfg.trail_strategy == "atr_scalp" { "ATR-Scalp" } else { "ATR-Wide" };
                     self.push_log(
-                        format!("{} step {} diabaikan (ATR-Wide hold sampai SL/Trail/MaxHold)", self.sym, tag),
+                        format!("{} step {} diabaikan ({} hold sampai TP1/SL/Trail/MaxHold)", self.sym, tag, lbl),
                         "dim",
                         "info",
                     )
@@ -770,6 +771,190 @@ impl SymbolTrader {
                     "info",
                 )
                 .await;
+            }
+        } else if self.cfg.trail_strategy == "atr_scalp" {
+            let (bars_vec, step_vv, cur_spread) = {
+                let eng = self.eng.read().await;
+                let bv: Vec<_> = eng.closed_ml_bars.iter().copied().collect();
+                (
+                    bv,
+                    eng.confirmed_vol_value.or(eng.live_vol_value).unwrap_or(0.0),
+                    eng.last_spread_bp,
+                )
+            };
+            let step_bp = if close_p > 0.0 && step_vv > 0.0 {
+                (step_vv / close_p) * 10_000.0
+            } else {
+                0.0
+            };
+            if self.cfg.scalp_min_step_bp > 0.0 && step_bp < self.cfg.scalp_min_step_bp {
+                self.push_log(
+                    format!(
+                        "🚫 {} step {} skip ATR-Scalp (Step {:.1}bp < min {:.0}bp)",
+                        self.sym, tag, step_bp, self.cfg.scalp_min_step_bp
+                    ),
+                    "dim",
+                    "info",
+                )
+                .await;
+                return;
+            }
+            if self.cfg.scalp_max_spread_bp > 0.0 && cur_spread > self.cfg.scalp_max_spread_bp {
+                self.push_log(
+                    format!(
+                        "🚫 {} step {} skip ATR-Scalp AntiGap (Spread {:.1}bp > max {:.1}bp)",
+                        self.sym, tag, cur_spread, self.cfg.scalp_max_spread_bp
+                    ),
+                    "yellow",
+                    "info",
+                )
+                .await;
+                return;
+            }
+
+            let (chop_until, muted_until, hm_rank, hm_atr14_bp, hm_pf, hm_eligible, hm_reason, oi_delta, scalp_ml_opt) = {
+                let c = self.ctx.read().await;
+                let hm_r = c.heatmap_rows.iter().find(|r| r.symbol == self.sym);
+                (
+                    c.market_chop_until_ms,
+                    c.scalp_coin_muted_until.get(&self.sym).copied().unwrap_or(0),
+                    hm_r.map_or(0.5, |r| r.hm_rank),
+                    hm_r.map_or(0.0, |r| r.atr14_bp),
+                    hm_r.map_or(1.0, |r| r.coin_pf),
+                    hm_r.is_none_or(|r| r.eligible),
+                    hm_r.map_or_else(String::new, |r| r.reason.clone()),
+                    c.oi.get(&self.sym).map(|o| o.delta_pct),
+                    c.scalp_ml_model.clone(),
+                )
+            };
+            let cur_ms = now_ms();
+            if self.cfg.scalp_anti_destroyer {
+                if chop_until > cur_ms {
+                    let rem_m = ((chop_until - cur_ms) / 60_000).max(1);
+                    self.push_log(
+                        format!("🛑 {} step {} tahan (Market Chop Brake aktif ~{}m)", self.sym, tag, rem_m),
+                        "yellow",
+                        "info",
+                    )
+                    .await;
+                    return;
+                }
+                if muted_until > cur_ms {
+                    let rem_m = ((muted_until - cur_ms) / 60_000).max(1);
+                    self.push_log(
+                        format!("🛑 {} step {} skip Anti-Perusak (koin cooldown ~{}m)", self.sym, tag, rem_m),
+                        "yellow",
+                        "info",
+                    )
+                    .await;
+                    return;
+                }
+                if self.cfg.scalp_max_step_bp > 0.0 && step_bp > self.cfg.scalp_max_step_bp {
+                    self.push_log(
+                        format!(
+                            "🚫 {} step {} skip Anti-Perusak (Step {:.1}bp > max {:.0}bp)",
+                            self.sym, tag, step_bp, self.cfg.scalp_max_step_bp
+                        ),
+                        "yellow",
+                        "info",
+                    )
+                    .await;
+                    return;
+                }
+                if self.cfg.scalp_min_coin_pf > 0.0 && hm_pf < self.cfg.scalp_min_coin_pf && !hm_eligible {
+                    self.push_log(
+                        format!(
+                            "🚫 {} step {} skip Anti-Perusak ({} | PF {:.2})",
+                            self.sym, tag, hm_reason, hm_pf
+                        ),
+                        "yellow",
+                        "info",
+                    )
+                    .await;
+                    return;
+                }
+            }
+            if self.cfg.scalp_max_atr_bp > 0.0 && hm_atr14_bp > self.cfg.scalp_max_atr_bp {
+                self.push_log(
+                    format!(
+                        "🚫 {} step {} skip ATR-Scalp AntiGap (ATR14 {:.1}bp > max {:.0}bp)",
+                        self.sym, tag, hm_atr14_bp, self.cfg.scalp_max_atr_bp
+                    ),
+                    "yellow",
+                    "info",
+                )
+                .await;
+                return;
+            }
+            if self.cfg.scalp_hm_min_rank > 0.0 && hm_rank < self.cfg.scalp_hm_min_rank {
+                self.push_log(
+                    format!(
+                        "🚫 {} step {} skip Heatmap (Rank {:.2} < min {:.2} | {})",
+                        self.sym, tag, hm_rank, self.cfg.scalp_hm_min_rank, hm_reason
+                    ),
+                    "dim",
+                    "info",
+                )
+                .await;
+                return;
+            }
+            if !hm_eligible && !hm_reason.is_empty() && hm_reason != "OK" {
+                self.push_log(
+                    format!("🚫 {} step {} skip Heatmap ({})", self.sym, tag, hm_reason),
+                    "dim",
+                    "info",
+                )
+                .await;
+                return;
+            }
+
+            if self.cfg.scalp_ml_enabled {
+                if let Some(sm) = scalp_ml_opt {
+                    if let Some((e_ret, p_win)) = sm.score_bar_list(&bars_vec, step_dir, hm_rank, oi_delta) {
+                        let pass_prob = p_win >= self.cfg.scalp_ml_min_prob;
+                        let pass_ret = self.cfg.scalp_ml_min_ret_bp <= -900.0 || e_ret >= self.cfg.scalp_ml_min_ret_bp;
+                        if !pass_prob || !pass_ret {
+                            self.push_log(
+                                format!(
+                                    "🚫 {} step {} skip Dual-ML (P={:.1}% [min {:.0}%] | E={:+.1}bp [min {:+.1}bp] | HM={:.2})",
+                                    self.sym,
+                                    tag,
+                                    p_win * 100.0,
+                                    self.cfg.scalp_ml_min_prob * 100.0,
+                                    e_ret,
+                                    self.cfg.scalp_ml_min_ret_bp,
+                                    hm_rank
+                                ),
+                                "yellow",
+                                "info",
+                            )
+                            .await;
+                            return;
+                        }
+                        self.push_log(
+                            format!(
+                                "🧠 {} step {} LOLOS Dual-ML (P={:.1}% | E={:+.1}bp | HM={:.2} | Step {:.0}bp | N={})",
+                                self.sym,
+                                tag,
+                                p_win * 100.0,
+                                e_ret,
+                                hm_rank,
+                                step_bp,
+                                sm.n_samples
+                            ),
+                            "bright_green",
+                            "info",
+                        )
+                        .await;
+                    }
+                } else {
+                    self.push_log(
+                        format!("⚠️ {} step {}: model Dual-ML belum siap (<30 sampel), entry ATR-Scalp tetap jalan", self.sym, tag),
+                        "yellow",
+                        "info",
+                    )
+                    .await;
+                }
             }
         }
         self.open_single(step_dir, close_p).await;
@@ -1253,6 +1438,21 @@ impl SymbolTrader {
                     ml_tag, sl_str, act_str, self.cfg.atr_cb_mult, self.cfg.atr_max_hold_bars
                 );
             }
+            "atr_scalp" => {
+                let eng = self.eng.read().await;
+                init_atr_scalp_leg(&self.cfg, &self.info, &eng, &mut leg);
+                let sl_str = fmt_price(decimals, leg.sl_price);
+                let tp1_str = fmt_price(decimals, leg.tp1_price);
+                let act_str = fmt_price(decimals, leg.act_price);
+                mode_hint = format!(
+                    "ATR-Scalp TP1={:.0}%@{} SL={} Act={} (Cb {:.2}x)",
+                    self.cfg.scalp_tp1_size * 100.0,
+                    tp1_str,
+                    sl_str,
+                    act_str,
+                    self.cfg.scalp_cb_mult
+                );
+            }
             "fvg_er_quant" => {
                 leg.act_price = None;
                 leg.cb_price_pct = 0.0;
@@ -1309,6 +1509,19 @@ impl SymbolTrader {
                 Some(prev) => if side == 1 { prev.max(q_esl) } else { prev.min(q_esl) },
                 None => q_esl,
             });
+        }
+        if self.cfg.trail_strategy == "atr_scalp"
+            && self.cfg.scalp_anti_destroyer
+            && self.cfg.scalp_max_loss_roi_pct > 0.0
+        {
+            leg.sl_price = clamp_scalp_risk_sl(
+                avg,
+                side,
+                leg.sl_price,
+                self.lev,
+                self.cfg.scalp_max_loss_roi_pct,
+                &self.info.tick,
+            );
         }
         {
             let inner = self.inner.read().await;
@@ -1475,6 +1688,41 @@ impl SymbolTrader {
                     "info",
                 )
                 .await;
+            }
+        } else if strat == "atr_scalp" {
+            let tp1_px_opt = self.inner.read().await.legs.get(ps).and_then(|l| l.tp1_price);
+            if let Some(tp1_px) = tp1_px_opt {
+                let min_not = self.info.min_notional.max(5.0);
+                let q1 = quantize_f64(leg.qty * self.cfg.scalp_tp1_size, &self.info.step, RoundingStrategy::ToZero);
+                let rem = quantize_f64((leg.qty - q1).max(0.0), &self.info.step, RoundingStrategy::ToZero);
+                let can_split = q1 >= self.info.min_qty
+                    && (q1 * tp1_px) >= min_not
+                    && (rem == 0.0 || (rem >= self.info.min_qty && (rem * avg) >= min_not));
+                let mut placed = false;
+                if can_split {
+                    let lbl = format!("ATR-SCALP TP1 ({:.0}% @ {:.2}x)", self.cfg.scalp_tp1_size * 100.0, self.cfg.scalp_tp1_mult);
+                    if let Some(oid1) = self.place_tp_limit_order(&leg, tp1_px, q1, &lbl).await {
+                        if let Some(l) = self.inner.write().await.legs.get_mut(ps) {
+                            l.tp1_qty = q1;
+                            l.tp1_oid = Some(oid1);
+                        }
+                        placed = true;
+                    }
+                }
+                if !placed {
+                    if let Some(l) = self.inner.write().await.legs.get_mut(ps) {
+                        l.is_full_runner = true;
+                    }
+                    self.push_log(
+                        format!(
+                            "ℹ️ {} {} Porsi split ATR-Scalp di bawah min bursa -> Full Runner (TP1 BE trigger @ {})",
+                            self.sym, tag, fmt_price(decimals, Some(tp1_px))
+                        ),
+                        "yellow",
+                        "info",
+                    )
+                    .await;
+                }
             }
         }
 
@@ -1660,6 +1908,8 @@ impl SymbolTrader {
                                         self.cfg.tp_be_roi
                                     };
                                     calc_tp_runner_be_px(&self.cfg, leg.entry, be_v, leg.side)
+                                } else if self.cfg.trail_strategy == "atr_scalp" {
+                                    if leg.side == 1 { leg.entry * 1.0012 } else { leg.entry * 0.9988 }
                                 } else {
                                     calc_roi_px(&self.cfg, leg.entry, self.cfg.hyb_runner_be_roi, leg.side, Some(self.cfg.taker_fee))
                                 };
@@ -1804,7 +2054,7 @@ impl SymbolTrader {
         if is_aq_strategy(strat)
             || matches!(
                 strat,
-                "stepped" | "hybrid" | "tp_runner" | "follow_sr" | "sr_flip" | "fvg_er_quant" | "atr_wide"
+                "stepped" | "hybrid" | "tp_runner" | "follow_sr" | "sr_flip" | "fvg_er_quant" | "atr_wide" | "atr_scalp"
             )
             || self.cfg.trail_exec_mode == "smart_limit"
         {
@@ -2721,6 +2971,43 @@ impl SymbolTrader {
             c.session.wins += 1;
         } else {
             c.session.losses += 1;
+        }
+        if self.cfg.trail_strategy == "atr_scalp" {
+            let coin_net = c.scalp_coin_pnl.entry(self.sym.clone()).or_insert(0.0);
+            *coin_net += net_pnl;
+            if self.cfg.scalp_anti_destroyer && self.cfg.scalp_coin_max_dd_mult > 0.0 {
+                let dd_limit = -(base_margin.max(0.5) * self.cfg.scalp_coin_max_dd_mult);
+                if *coin_net <= dd_limit {
+                    let cur_t = exit_ms.max(now_ms());
+                    let mute_until = cur_t + 2_700_000; // 45m cooldown after cumulative coin DD limit
+                    *coin_net = 0.0;
+                    c.scalp_coin_muted_until.insert(self.sym.clone(), mute_until);
+                    c.scalp_mute_events.push_back(cur_t);
+                    while let Some(&t0) = c.scalp_mute_events.front() {
+                        if cur_t - t0 > 1_800_000 {
+                            c.scalp_mute_events.pop_front();
+                        } else {
+                            break;
+                        }
+                    }
+                    c.add_log(
+                        format!(
+                            "🛡️ Anti-Perusak: {} didinginkan 45m (rugi kumulatif menyentuh batas {:.2} USDT)",
+                            self.sym, dd_limit
+                        ),
+                        "yellow",
+                        "warning",
+                    );
+                    if c.scalp_mute_events.len() >= 2 && c.market_chop_until_ms < cur_t + 900_000 {
+                        c.market_chop_until_ms = cur_t + 900_000; // 15m market-wide chop brake
+                        c.add_log(
+                            "🛑 Market Chop Brake aktif 15m (>= 2 koin rugi kumulatif berdekatan — tahan entry baru).",
+                            "bright_red",
+                            "warning",
+                        );
+                    }
+                }
+            }
         }
         c.add_log(
             format!(

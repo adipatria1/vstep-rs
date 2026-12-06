@@ -231,15 +231,15 @@ pub async fn fetch_open_interest_info(
                     let oi_val = val_f64(data.get("openInterest"));
                     if oi_val > 0.0 {
                         let mut c = ctx.write().await;
-                        let entry = c.oi.entry(s_u).or_insert_with(|| OiEntry {
+                        let entry = c.oi.entry(s_u.clone()).or_insert_with(|| OiEntry {
                             oi: oi_val,
                             delta_pct: 0.0,
-                            hist: VecDeque::with_capacity(24),
+                            hist: VecDeque::with_capacity(240),
                             updated_at_ms: now,
                         });
                         entry.oi = oi_val;
                         entry.updated_at_ms = now;
-                        if entry.hist.len() >= 24 {
+                        if entry.hist.len() >= 240 {
                             entry.hist.pop_front();
                         }
                         entry.hist.push_back((now, oi_val));
@@ -255,6 +255,14 @@ pub async fn fetch_open_interest_info(
                         } else {
                             0.0
                         };
+                        drop(c);
+                        // Also tag the latest closed ML bar with current OI
+                        if let Some(tr) = {
+                            let c2 = ctx.read().await;
+                            c2.traders.iter().find(|t| t.sym == s_u).cloned()
+                        } {
+                            tr.eng.write().await.set_last_bar_oi(oi_val);
+                        }
                     }
                 }
             }
@@ -300,24 +308,28 @@ pub async fn sync_server_time(http: &reqwest::Client, ctx: &Arc<RwLock<BotContex
     ctx.write().await.server_offset_ms = 0;
 }
 
-pub async fn fetch_warmup_klines(
+pub async fn fetch_warmup_klines_limit(
     http: &reqwest::Client,
     ctx: &Arc<RwLock<BotContext>>,
     symbol: &str,
     interval: &str,
+    limit: usize,
+    silent: bool,
 ) -> Result<Vec<Value>, String> {
-    {
+    let lim = limit.clamp(5, 1500);
+    let sym_u = symbol.to_ascii_uppercase();
+    if !silent {
         let mut c = ctx.write().await;
         c.add_log(
-            format!("⏳ Fetching warmup {} ({}) [auto fetch 1500 klines]...", symbol, interval),
+            format!("⏳ Fetching warmup {} ({}) [auto fetch {} klines]...", sym_u, interval, lim),
             "cyan",
             "info",
         );
     }
-    let sym_u = symbol.to_ascii_uppercase();
+    let lim_s = lim.to_string();
     let resp = http
         .get(FAPI_REST_URL)
-        .query(&[("symbol", sym_u.as_str()), ("interval", interval), ("limit", "1500")])
+        .query(&[("symbol", sym_u.as_str()), ("interval", interval), ("limit", lim_s.as_str())])
         .timeout(std::time::Duration::from_secs(10))
         .send()
         .await
@@ -342,7 +354,7 @@ pub async fn fetch_warmup_klines(
         Ok(Value::Array(arr)) => arr,
         _ => Vec::new(),
     };
-    {
+    if !silent {
         let mut c = ctx.write().await;
         c.add_log(
             format!("✅ Selesai warmup {}: {} klines dimuat.", sym_u, data.len()),
@@ -353,8 +365,17 @@ pub async fn fetch_warmup_klines(
     Ok(data)
 }
 
+pub async fn fetch_warmup_klines(
+    http: &reqwest::Client,
+    ctx: &Arc<RwLock<BotContext>>,
+    symbol: &str,
+    interval: &str,
+) -> Result<Vec<Value>, String> {
+    fetch_warmup_klines_limit(http, ctx, symbol, interval, 1500, false).await
+}
+
 fn build_streams(slots: &HashMap<String, MarketSlot>, syms: &[String]) -> Vec<String> {
-    let mut out = Vec::with_capacity(syms.len() * 2);
+    let mut out = Vec::with_capacity(syms.len() * 2 + 1);
     for s in syms {
         if let Some(slot) = slots.get(s) {
             let s_low = s.to_ascii_lowercase();
@@ -375,8 +396,10 @@ pub async fn websocket_worker(ctx: Arc<RwLock<BotContext>>, registry: SharedMark
                 let mut active_syms: HashSet<String> = {
                     let reg = registry.read().await;
                     let syms: Vec<String> = reg.keys().cloned().collect();
-                    let streams = build_streams(&reg, &syms);
+                    let mut streams = build_streams(&reg, &syms);
                     if !streams.is_empty() {
+                        streams.push("!forceOrder@arr".to_string());
+                        streams.push("!ticker@arr".to_string());
                         let sub = json!({ "method": "SUBSCRIBE", "params": streams, "id": 1 });
                         if write.send(Message::Text(sub.to_string())).await.is_err() {
                             endpoint_idx += 1;
@@ -440,7 +463,53 @@ pub async fn websocket_worker(ctx: Arc<RwLock<BotContext>>, registry: SharedMark
                                         continue;
                                     }
                                     let data = payload.get("data").unwrap_or(&payload);
+                                    if let Some(arr) = data.as_array() {
+                                        let ts_now = now_ms();
+                                        let mut c = ctx.write().await;
+                                        for item in arr {
+                                            let Some(obj) = item.as_object() else { continue; };
+                                            let t_sym = obj.get("s").and_then(|v| v.as_str()).unwrap_or("");
+                                            if !t_sym.ends_with("USDT") {
+                                                continue;
+                                            }
+                                            let px = val_f64(obj.get("c"));
+                                            let qv = val_f64(obj.get("q"));
+                                            let chg = val_f64(obj.get("P"));
+                                            let tr = obj.get("n").and_then(|v| v.as_u64()).unwrap_or(0);
+                                            if px > 0.0 && qv > 0.0 {
+                                                c.all_coin_ticks
+                                                    .entry(t_sym.to_string())
+                                                    .or_default()
+                                                    .record_ws_tick(t_sym, ts_now, px, qv, chg, tr);
+                                            }
+                                        }
+                                        continue;
+                                    }
                                     let event_type = data.get("e").and_then(|v| v.as_str()).unwrap_or("");
+                                    if event_type == "forceOrder" {
+                                        if let Some(o_obj) = data.get("o") {
+                                            let l_sym = o_obj.get("s").and_then(|v| v.as_str()).unwrap_or("");
+                                            if !l_sym.is_empty() {
+                                                let side_s = o_obj.get("S").and_then(|v| v.as_str()).unwrap_or("");
+                                                let px_l = val_f64(o_obj.get("ap")).max(val_f64(o_obj.get("p")));
+                                                let q_l = val_f64(o_obj.get("q"));
+                                                let usd = px_l * q_l;
+                                                if usd > 0.0 {
+                                                    let ts_now = now_ms();
+                                                    ctx.write()
+                                                        .await
+                                                        .all_coin_ticks
+                                                        .entry(l_sym.to_string())
+                                                        .or_default()
+                                                        .record_liq(l_sym, ts_now, usd);
+                                                    if let Some(slot) = registry.read().await.get(l_sym).cloned() {
+                                                        slot.eng.write().await.record_liquidation(side_s.eq_ignore_ascii_case("BUY"), usd);
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        continue;
+                                    }
                                     let sym = data.get("s").and_then(|v| v.as_str()).unwrap_or("");
                                     if sym.is_empty() {
                                         continue;

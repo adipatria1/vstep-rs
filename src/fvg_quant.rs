@@ -1,10 +1,13 @@
 #![allow(dead_code)] // Several FVG/ER helpers are consumed incrementally across Phases 2-3
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::Arc;
 
 use serde::Serialize;
 use serde_json::Value;
+use tokio::sync::RwLock;
 
+use crate::state::{now_ms, AllCoinTick, BotContext};
 use crate::volstep_engine::VolStepEngine;
 
 pub const FAPI_TICKER_24HR_URL: &str = "https://fapi.binance.com/fapi/v1/ticker/24hr";
@@ -800,15 +803,7 @@ pub async fn scan_top_symbols(
         .filter_map(|item| {
             let obj = item.as_object()?;
             let sym = obj.get("symbol")?.as_str()?.to_string();
-            if !sym.ends_with("USDT") {
-                return None;
-            }
-            if sym.starts_with("USDC")
-                || sym.starts_with("FDUSD")
-                || sym.starts_with("TUSD")
-                || sym.starts_with("EUR")
-                || sym.starts_with("BUSD")
-            {
+            if !is_valid_usdt_futures_sym(&sym) {
                 return None;
             }
             let qvol = parse_f64_field(obj.get("quoteVolume"));
@@ -852,6 +847,103 @@ pub async fn scan_top_symbols(
     }
 }
 
+pub fn is_valid_usdt_futures_sym(sym: &str) -> bool {
+    sym.ends_with("USDT")
+        && !(sym.starts_with("USDC")
+            || sym.starts_with("FDUSD")
+            || sym.starts_with("TUSD")
+            || sym.starts_with("EUR")
+            || sym.starts_with("BUSD"))
+}
+
+/// Zero-REST-weight All-Coin shortlist ranked by live 15m volume/trade burst, liquidation flow, and directional move.
+pub fn rank_all_coin_shortlist(
+    all_ticks: &HashMap<String, AllCoinTick>,
+    now_ts_ms: i64,
+    min_vol_m: f64,
+    limit: usize,
+) -> Vec<String> {
+    let min_qv = min_vol_m.max(1.0) * 1_000_000.0;
+    let mut scored: Vec<(String, f64)> = all_ticks
+        .iter()
+        .filter_map(|(sym, t)| {
+            if !is_valid_usdt_futures_sym(sym) || t.qvol_24h < min_qv || t.last_px <= 0.0 {
+                return None;
+            }
+            let (px_15m_pct, vol_burst, liq_5m) = t.burst_15m_metrics(now_ts_ms);
+            let burst_sc = (1.0 + vol_burst).ln() * 0.40;
+            let mom_sc = (px_15m_pct.min(10.0) / 3.0) * 0.25;
+            let liq_sc = (1.0 + liq_5m / 10_000.0).ln().min(4.0) * 0.20;
+            let chg_sc = (t.chg_24h_pct.abs().min(40.0) / 40.0) * 0.15;
+            let vol_tie = (t.qvol_24h / 500_000_000.0).min(0.05);
+            Some((sym.clone(), burst_sc + mom_sc + liq_sc + chg_sc + vol_tie))
+        })
+        .collect();
+    scored.sort_by(|a, b| b.1.total_cmp(&a.1));
+    scored.into_iter().take(limit.max(1)).map(|x| x.0).collect()
+}
+
+/// Seeds `all_coin_ticks` once from `ticker/24hr` (40 REST weight) when the WS stream has not yet populated ticks.
+pub async fn scan_all_coin_shortlist_with_rest_fallback(
+    http: &reqwest::Client,
+    ctx: &Arc<RwLock<BotContext>>,
+    min_vol_m: f64,
+    limit: usize,
+) -> Vec<String> {
+    let ts_now = now_ms();
+    {
+        let c = ctx.read().await;
+        if c.all_coin_ticks.len() >= 40 {
+            let ranked = rank_all_coin_shortlist(&c.all_coin_ticks, ts_now, min_vol_m, limit);
+            if !ranked.is_empty() {
+                return ranked;
+            }
+        }
+    }
+    let Ok(resp) = http
+        .get(FAPI_TICKER_24HR_URL)
+        .timeout(std::time::Duration::from_secs(10))
+        .send()
+        .await
+    else {
+        return Vec::new();
+    };
+    if let Some(w) = resp
+        .headers()
+        .get("x-mbx-used-weight-1m")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.parse::<u32>().ok())
+    {
+        ctx.write().await.used_weight_1m = w;
+    }
+    if !resp.status().is_success() {
+        return Vec::new();
+    }
+    let Ok(Value::Array(items)) = resp.json::<Value>().await else {
+        return Vec::new();
+    };
+    let mut c = ctx.write().await;
+    let seed_ts = now_ms();
+    for item in items {
+        let Some(obj) = item.as_object() else { continue; };
+        let sym = obj.get("symbol").and_then(|v| v.as_str()).unwrap_or("");
+        if !is_valid_usdt_futures_sym(sym) {
+            continue;
+        }
+        let px = parse_f64_field(obj.get("lastPrice"));
+        let qv = parse_f64_field(obj.get("quoteVolume"));
+        let chg = parse_f64_field(obj.get("priceChangePercent"));
+        let tr = obj.get("count").and_then(|v| v.as_u64()).unwrap_or(0);
+        if px > 0.0 && qv > 0.0 {
+            c.all_coin_ticks
+                .entry(sym.to_string())
+                .or_default()
+                .record_ws_tick(sym, seed_ts, px, qv, chg, tr);
+        }
+    }
+    rank_all_coin_shortlist(&c.all_coin_ticks, seed_ts, min_vol_m, limit)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -888,5 +980,33 @@ mod tests {
         fe.on_candle_closed(mid, z.top, z.bot - 0.1, z.bot + 0.05, 4000.0, 210, 210 * 300_000, "realtime_wick", None);
         assert!(fe.active_fvgs.is_empty());
         assert!(fe.last_mitigated_ids.contains(&z.fvg_id));
+    }
+
+    #[test]
+    fn test_all_coin_shortlist_ranking_prefers_active_burst() {
+        let mut ticks = HashMap::new();
+        let t0 = 1_700_000_000_000_i64;
+        let t1 = t0 + 300_000;
+
+        // Coin A: high 15m momentum + volume burst + liq
+        let mut a = AllCoinTick::default();
+        a.record_ws_tick("SOLUSDT", t0, 100.0, 80_000_000.0, 4.0, 100_000);
+        a.record_ws_tick("SOLUSDT", t1, 104.5, 85_000_000.0, 8.5, 115_000);
+        a.record_liq("SOLUSDT", t1, 250_000.0);
+        ticks.insert("SOLUSDT".into(), a);
+
+        // Coin B: flat right now despite earlier 24h move
+        let mut b = AllCoinTick::default();
+        b.record_ws_tick("OLDUSDT", t0, 10.0, 20_000_000.0, 9.0, 40_000);
+        b.record_ws_tick("OLDUSDT", t1, 10.0, 20_020_000.0, 9.0, 40_050);
+        ticks.insert("OLDUSDT".into(), b);
+
+        // Coin C: below min $12M volume -> filtered out
+        let mut c = AllCoinTick::default();
+        c.record_ws_tick("THINUSDT", t1, 1.0, 3_000_000.0, 30.0, 5_000);
+        ticks.insert("THINUSDT".into(), c);
+
+        let ranked = rank_all_coin_shortlist(&ticks, t1, 12.0, 10);
+        assert_eq!(ranked, vec!["SOLUSDT".to_string(), "OLDUSDT".to_string()]);
     }
 }

@@ -141,6 +141,7 @@ function renderDashboard(data) {
     }
   } else {
     renderMarketData(data.market);
+    renderHeatmapSection(data.heatmap, data.config_summary?.scalp_ml_samples, data.config_summary);
     renderTradesTable(data.trades);
   }
 
@@ -408,9 +409,9 @@ function renderMarketData(rows, fromPaginator = false) {
               <div class="aq-sub-line">${escapeHtml(leg.aq_reason || "")}${tgtTxt ? ` | ${tgtTxt}` : ""}</div>
             </div>
           `;
-        } else if (leg.trail_active || ((leg.trail_strategy === "follow_sr" || leg.trail_strategy === "sr_flip" || leg.trail_strategy === "fvg_er_quant" || leg.trail_strategy === "atr_wide") && leg.trail_level_str)) {
+        } else if (leg.trail_active || ((leg.trail_strategy === "follow_sr" || leg.trail_strategy === "sr_flip" || leg.trail_strategy === "fvg_er_quant" || leg.trail_strategy === "atr_wide" || leg.trail_strategy === "atr_scalp") && leg.trail_level_str)) {
           const roiHint = leg.trail_roi_hint ? ` ${leg.trail_roi_hint}` : "";
-          const trTag = leg.trail_strategy === "follow_sr" ? "SR SL ≈" : (leg.trail_strategy === "sr_flip" ? "HOLD -> EXIT " : (leg.trail_strategy === "fvg_er_quant" ? "FVG+ER " : (leg.trail_strategy === "atr_wide" ? "ATR-W ≈" : "TRAIL ≈")));
+          const trTag = leg.trail_strategy === "follow_sr" ? "SR SL ≈" : (leg.trail_strategy === "sr_flip" ? "HOLD -> EXIT " : (leg.trail_strategy === "fvg_er_quant" ? "FVG+ER " : (leg.trail_strategy === "atr_wide" ? "ATR-W ≈" : (leg.trail_strategy === "atr_scalp" ? "SCALP ≈" : "TRAIL ≈"))));
           exitHtml += `
             <div class="leg-row">
               <span class="tag-trail">${trTag}${leg.trail_level_str}${roiHint}</span>
@@ -544,6 +545,112 @@ function renderMarketData(rows, fromPaginator = false) {
 
   // Render Pagination (Max 3 Coins per Page)
   renderMarketPagination(totalItems, totalPages, startIndex, endIndex);
+}
+
+let lastHeatmapHtmlCache = "";
+let lastHeatmapCardsCache = "";
+
+function renderHeatmapSection(rows, scalpSamples, cfgSum) {
+  const sec = document.getElementById("heatmapSection");
+  if (!sec) return;
+  const list = Array.isArray(rows) ? rows : [];
+  const isScalpMode = (cfgSum?.bot_mode === "atr_scalp_ml") || (cfgSum?.trail_strategy === "atr_scalp");
+  if (list.length === 0 && !isScalpMode) {
+    sec.style.display = "none";
+    return;
+  }
+  sec.style.display = "";
+
+  const eligCount = list.filter(x => x.eligible).length;
+  const badge = document.getElementById("heatmapMetaBadge");
+  if (badge) {
+    const mlInfo = (scalpSamples && scalpSamples > 0) ? `Dual-ML ${scalpSamples} sampel` : "Dual-ML standby";
+    const poolN = cfgSum?.all_coin_pool_len ? ` | WS ${cfgSum.all_coin_pool_len} koin` : "";
+    const mutedN = cfgSum?.scalp_muted_count > 0 ? ` | Muted ${cfgSum.scalp_muted_count}` : "";
+    const chopTag = cfgSum?.market_chop_active ? " | CHOP BRAKE!" : "";
+    badge.textContent = `${eligCount}/${list.length} lolos gate | ${mlInfo}${poolN}${mutedN}${chopTag}`;
+  }
+
+  const tbody = document.getElementById("heatmapTableBody");
+  const cardsEl = document.getElementById("heatmapCardsList");
+  if (list.length === 0) {
+    const emptyT = `<tr class="empty-row"><td colspan="10">Menunggu bar tertutup pertama untuk menyusun Heatmap 20 koin...</td></tr>`;
+    if (tbody && lastHeatmapHtmlCache !== emptyT) {
+      tbody.innerHTML = emptyT;
+      lastHeatmapHtmlCache = emptyT;
+    }
+    const emptyC = `<div class="card-empty-state">Menunggu bar tertutup pertama untuk menyusun Heatmap 20 koin...</div>`;
+    if (cardsEl && lastHeatmapCardsCache !== emptyC) {
+      cardsEl.innerHTML = emptyC;
+      lastHeatmapCardsCache = emptyC;
+    }
+    return;
+  }
+
+  let tHtml = "";
+  let cHtml = "";
+  list.forEach((h, idx) => {
+    const rankPct = Math.round((h.hm_rank || 0) * 100);
+    const chg = Number(h.chg_24h_pct || 0);
+    const chgCol = chg >= 0 ? "var(--color-green)" : "var(--color-red)";
+    const heatBg = h.eligible
+      ? (rankPct >= 70 ? "rgba(74, 222, 128, 0.20)" : "rgba(56, 189, 248, 0.18)")
+      : "rgba(148, 163, 184, 0.12)";
+    const heatCol = h.eligible
+      ? (rankPct >= 70 ? "var(--color-green)" : "var(--color-cyan)")
+      : "var(--text-muted)";
+    const gatePill = h.eligible
+      ? `<span class="pill" style="background: var(--pill-green-bg); color: var(--color-green); border-color: var(--color-green);">LOLOS</span>`
+      : `<span class="pill" style="background: rgba(148,163,184,0.12); color: var(--text-muted);" title="${escapeHtml(h.reason || "")}">${escapeHtml(h.reason || "FILTER")}</span>`;
+    const oiD = Number(h.oi_delta_pct || 0);
+    const liqK = Math.round(Number(h.liq_5m_usd || 0) / 1000);
+    const liqTxt = liqK >= 1000 ? `$${(liqK / 1000).toFixed(1)}M` : `$${liqK}k`;
+
+    const pfVal = Number(h.coin_pf !== undefined ? h.coin_pf : 1.0);
+    const pfCol = pfVal >= 1.1 ? "var(--color-green)" : (pfVal < 0.9 ? "var(--color-red)" : "var(--text-primary)");
+
+    tHtml += `
+      <tr>
+        <td style="font-weight: 700;">#${idx + 1}</td>
+        <td><strong>${escapeHtml(h.symbol)}</strong></td>
+        <td style="text-align: right; color: ${chgCol}; font-weight: 600;">${chg >= 0 ? "+" : ""}${chg.toFixed(1)}%</td>
+        <td style="text-align: right;"><span style="padding: 2px 6px; border-radius: 4px; background: ${heatBg}; color: ${heatCol}; font-weight: 700;">${rankPct}%</span></td>
+        <td style="text-align: right;">${Number(h.step_bp || 0).toFixed(0)}bp</td>
+        <td style="text-align: right;">${Number(h.atr14_bp || 0).toFixed(0)}bp</td>
+        <td style="text-align: right;"><span style="color: ${pfCol}; font-weight: 600;">${pfVal.toFixed(2)}</span> / ${Number(h.er30 || 0).toFixed(2)}</td>
+        <td style="text-align: right;">${oiD >= 0 ? "+" : ""}${oiD.toFixed(2)}% / ${liqTxt}</td>
+        <td style="text-align: right;">${Number(h.spread_bp || 0).toFixed(1)}bp</td>
+        <td style="text-align: center;">${gatePill}</td>
+      </tr>
+    `;
+
+    cHtml += `
+      <div class="market-card" style="padding: 10px 12px;">
+        <div class="market-card-header" style="margin-bottom: 6px;">
+          <div><strong>#${idx + 1} ${escapeHtml(h.symbol)}</strong> <span style="color: ${chgCol}; font-size: 12px;">(${chg >= 0 ? "+" : ""}${chg.toFixed(1)}%)</span></div>
+          <div><span style="padding: 2px 6px; border-radius: 4px; background: ${heatBg}; color: ${heatCol}; font-weight: 700; font-size: 11px;">Heat ${rankPct}%</span> ${gatePill}</div>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 10px; font-size: 11px; color: var(--text-muted);">
+          <span>Step: ${Number(h.step_bp || 0).toFixed(0)}bp</span>
+          <span>ATR14: ${Number(h.atr14_bp || 0).toFixed(0)}bp</span>
+          <span style="color: ${pfCol};">PF: ${pfVal.toFixed(2)}</span>
+          <span>ER30: ${Number(h.er30 || 0).toFixed(2)}</span>
+          <span>OI Δ: ${oiD >= 0 ? "+" : ""}${oiD.toFixed(2)}%</span>
+          <span>Liq5m: ${liqTxt}</span>
+          <span>Sprd: ${Number(h.spread_bp || 0).toFixed(1)}bp</span>
+        </div>
+      </div>
+    `;
+  });
+
+  if (tbody && lastHeatmapHtmlCache !== tHtml) {
+    tbody.innerHTML = tHtml;
+    lastHeatmapHtmlCache = tHtml;
+  }
+  if (cardsEl && lastHeatmapCardsCache !== cHtml) {
+    cardsEl.innerHTML = cHtml;
+    lastHeatmapCardsCache = cHtml;
+  }
 }
 
 function renderPaginationBar(opts) {

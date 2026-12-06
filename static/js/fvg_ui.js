@@ -101,13 +101,117 @@ function markAtrModeCustom() {
   }
 }
 
+const ATR_SCALP_PRESETS_JS = {
+  scalp_100_2: {
+    interval: "1m", vol_len: 100, vol_mult: 2.0, coin_mode: "all_coins",
+    max_active_coins: 3, scanner_rescan_min: 10,
+    scalp_tp1_size_pct: 50, scalp_tp1_mult: 0.80, scalp_sl_mult: 1.25,
+    scalp_act_mult: 1.30, scalp_cb_mult: 0.50, scalp_max_hold_bars: 120,
+    scalp_min_step_bp: 35, scalp_max_atr_bp: 95, scalp_max_spread_bp: 9, scalp_hm_min_rank: 0.35,
+    scalp_ml_enabled: true, scalp_ml_min_prob: 0.55, scalp_ml_min_ret_bp: 2.0,
+    scalp_anti_destroyer: true, scalp_max_step_bp: 130, scalp_max_loss_roi_pct: 70, scalp_min_coin_pf: 0.95, scalp_coin_max_dd_mult: 2.0,
+    desc: "Preset utama: Scan All Coin tiap 10m + 1m Anchor ATR (100/2.0x) + TP1 50%@0.80x + BE(+12bp) + Dual-ML + Anti-Perusak."
+  },
+  scalp_200_1: {
+    interval: "1m", vol_len: 200, vol_mult: 1.0, coin_mode: "all_coins",
+    max_active_coins: 3, scanner_rescan_min: 10,
+    scalp_tp1_size_pct: 50, scalp_tp1_mult: 0.80, scalp_sl_mult: 1.25,
+    scalp_act_mult: 1.30, scalp_cb_mult: 0.50, scalp_max_hold_bars: 120,
+    scalp_min_step_bp: 35, scalp_max_atr_bp: 95, scalp_max_spread_bp: 9, scalp_hm_min_rank: 0.40,
+    scalp_ml_enabled: true, scalp_ml_min_prob: 0.58, scalp_ml_min_ret_bp: 3.0,
+    scalp_anti_destroyer: true, scalp_max_step_bp: 120, scalp_max_loss_roi_pct: 65, scalp_min_coin_pf: 1.05, scalp_coin_max_dd_mult: 1.8,
+    desc: "Selektif ATR 200/1.0x: All Coin 10m + step ketat, PF>=1.05, gate ML P>=0.58 & Max Rugi 65% margin."
+  },
+  scalp_3m_safe: {
+    interval: "3m", vol_len: 100, vol_mult: 2.0, coin_mode: "all_coins",
+    max_active_coins: 3, scanner_rescan_min: 10,
+    scalp_tp1_size_pct: 50, scalp_tp1_mult: 0.80, scalp_sl_mult: 1.25,
+    scalp_act_mult: 1.30, scalp_cb_mult: 0.50, scalp_max_hold_bars: 100,
+    scalp_min_step_bp: 40, scalp_max_atr_bp: 120, scalp_max_spread_bp: 9, scalp_hm_min_rank: 0.35,
+    scalp_ml_enabled: true, scalp_ml_min_prob: 0.54, scalp_ml_min_ret_bp: 2.0,
+    scalp_anti_destroyer: true, scalp_max_step_bp: 150, scalp_max_loss_roi_pct: 75, scalp_min_coin_pf: 0.95, scalp_coin_max_dd_mult: 2.0,
+    desc: "Timeframe 3m ATR 100/2.0x All Coin 10m untuk beban fee ringan dengan Heatmap + Dual-ML + Anti-Perusak."
+  }
+};
+
+function toggleScalpAntiDestroyer(on) {
+  const wrap = document.getElementById("secScalpAntiDestroyerInputs");
+  if (wrap) wrap.style.display = on ? "" : "none";
+}
+
+function switchScalpCoinSource(src) {
+  const s = (src || "all_coins").toLowerCase();
+  const sel = document.getElementById("cfgScalpCoinMode");
+  if (sel) sel.value = s;
+  const isMan = (s === "manual");
+  const secMan = document.getElementById("secScalpManualCoins");
+  const secScan = document.getElementById("secScalpScannerInputs");
+  if (secMan) secMan.style.display = isMan ? "" : "none";
+  if (secScan) secScan.style.display = isMan ? "none" : "";
+}
+
+function applyAtrScalpPreset(key) {
+  const k = (key || "scalp_100_2").toLowerCase();
+  const sel = document.getElementById("cfgAtrScalpPreset");
+  if (sel) sel.value = k;
+  const p = ATR_SCALP_PRESETS_JS[k];
+  if (!p) {
+    if (typeof setHelpTip === "function") {
+      setHelpTip("tipAtrScalpPreset", "Mode Custom: atur manual ATR, TP1/BE/Runner, Anti-Gap, Heatmap & Dual-ML.");
+    }
+    return;
+  }
+  const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+  setVal("cfgScalpInterval", p.interval);
+  setVal("cfgScalpVolLen", p.vol_len);
+  setVal("cfgScalpVolMult", p.vol_mult);
+  switchScalpCoinSource(p.coin_mode);
+  setVal("cfgScalpMaxCoins", p.max_active_coins);
+  setVal("cfgScalpRescanMin", p.scanner_rescan_min);
+  setVal("cfgScalpTp1SizePct", p.scalp_tp1_size_pct);
+  setVal("cfgScalpTp1Mult", p.scalp_tp1_mult);
+  setVal("cfgScalpSlMult", p.scalp_sl_mult);
+  setVal("cfgScalpActMult", p.scalp_act_mult);
+  setVal("cfgScalpCbMult", p.scalp_cb_mult);
+  setVal("cfgScalpMaxHold", p.scalp_max_hold_bars);
+  setVal("cfgScalpMinStepBp", p.scalp_min_step_bp);
+  setVal("cfgScalpMaxAtrBp", p.scalp_max_atr_bp);
+  setVal("cfgScalpMaxSpreadBp", p.scalp_max_spread_bp);
+  setVal("cfgScalpHmMinRank", p.scalp_hm_min_rank);
+  const chk = document.getElementById("chkScalpMlEnabled");
+  if (chk) chk.checked = !!p.scalp_ml_enabled;
+  setVal("cfgScalpMlMinProb", p.scalp_ml_min_prob);
+  setVal("cfgScalpMlMinRetBp", p.scalp_ml_min_ret_bp);
+  const chkAnti = document.getElementById("chkScalpAntiDestroyer");
+  if (chkAnti) chkAnti.checked = !!p.scalp_anti_destroyer;
+  toggleScalpAntiDestroyer(!!p.scalp_anti_destroyer);
+  setVal("cfgScalpMaxStepBp", p.scalp_max_step_bp);
+  setVal("cfgScalpMaxLossRoiPct", p.scalp_max_loss_roi_pct);
+  setVal("cfgScalpMinCoinPf", p.scalp_min_coin_pf);
+  setVal("cfgScalpCoinMaxDdMult", p.scalp_coin_max_dd_mult);
+  if (typeof setHelpTip === "function") {
+    setHelpTip("tipAtrScalpPreset", p.desc);
+  }
+}
+
+function markAtrScalpCustom() {
+  const sel = document.getElementById("cfgAtrScalpPreset");
+  if (sel && sel.value !== "custom") {
+    sel.value = "custom";
+    if (typeof setHelpTip === "function") {
+      setHelpTip("tipAtrScalpPreset", "Mode Custom: atur manual ATR, TP1/BE/Runner, Anti-Gap, Heatmap & Dual-ML.");
+    }
+  }
+}
+
 function switchBotMode(mode) {
   const raw = (mode || "classic_volstep").toLowerCase();
-  const m = (raw === "fvg_er_quant" || raw === "atr_wide_ml") ? raw : "classic_volstep";
+  const m = (raw === "fvg_er_quant" || raw === "atr_wide_ml" || raw === "atr_scalp_ml") ? raw : "classic_volstep";
   const sel = document.getElementById("cfgBotMode");
   if (sel) sel.value = m;
   const isFvg = (m === "fvg_er_quant");
   const isAtr = (m === "atr_wide_ml");
+  const isScalp = (m === "atr_scalp_ml");
   const isClassic = (m === "classic_volstep");
 
   const legacyProfileWrap = document.getElementById("legacyProfileTabsWrap");
@@ -116,6 +220,7 @@ function switchBotMode(mode) {
   const legacyLiveCut = document.getElementById("secLiveSrCutLoss");
   const fvgSec = document.getElementById("fvgErQuantSection");
   const atrSec = document.getElementById("atrWideModeSection");
+  const scalpSec = document.getElementById("atrScalpModeSection");
   const secScanner = document.getElementById("secScannerSettings");
   const desc = document.getElementById("botModeDesc");
 
@@ -125,20 +230,25 @@ function switchBotMode(mode) {
   if (legacyLiveCut) legacyLiveCut.style.display = isClassic ? "" : "none";
   if (fvgSec) fvgSec.style.display = isFvg ? "" : "none";
   if (atrSec) atrSec.style.display = isAtr ? "" : "none";
-  if (secScanner && isAtr) secScanner.style.display = "none";
+  if (scalpSec) scalpSec.style.display = isScalp ? "" : "none";
+  if (secScanner && (isAtr || isScalp)) secScanner.style.display = "none";
 
   if (desc) {
     desc.textContent = isFvg
       ? "Mode FVG+ER Quant: menyaring 4-tahap (Vol/Chg, Step%, Chop, Rezim 3-Poin) + Tier A+/A & Exit Panduan."
       : (isAtr
           ? "Mode ATR-Wide + ML: VolStep Anchor ATR (200/4.0), SL/Trail kelipatan ATR, & filter Ridge ML 18 fitur."
-          : "Mode Classic mempertahankan seluruh strategi & kustomisasi per-koin. Pilih FVG + Adaptive ER atau ATR-Wide + ML untuk mode khusus.");
+          : (isScalp
+              ? "Mode ATR-Scalp Dual-ML: 1m Anchor ATR + Partial TP1 + BE(+12bp) + Runner Trailing + Heatmap 20 Koin & Dual-ML (Ridge + GBDT 34 Fitur)."
+              : "Mode Classic mempertahankan seluruh strategi & kustomisasi per-koin. Pilih FVG + Adaptive ER, ATR-Wide + ML, atau ATR-Scalp ML untuk mode khusus."));
   }
 
   if (isFvg) {
     switchFvgCoinSource(document.getElementById("cfgFvgCoinSource")?.value || "top_gainers_losers");
   } else if (isAtr) {
     switchAtrModeCoinSource(document.getElementById("cfgAtrModeCoinMode")?.value || "top_gainers");
+  } else if (isScalp) {
+    switchScalpCoinSource(document.getElementById("cfgScalpCoinMode")?.value || "top_gainers_losers");
   } else {
     switchCoinMode(document.getElementById("cfgCoinMode")?.value || "manual");
   }

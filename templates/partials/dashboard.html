@@ -253,6 +253,44 @@
         </div>
       </section>
 
+      <!-- LIVE CROSS-SECTIONAL HEATMAP MONITOR -->
+      <section class="panel-section" id="heatmapSection" style="display: none;">
+        <div class="panel-header" style="flex-wrap: wrap; gap: 8px;">
+          <div class="panel-title-group">
+            <h2 class="panel-title">Heatmap 20 Koin Aktif (Top Gainer &amp; Loser)</h2>
+            <span class="panel-badge" id="heatmapMetaBadge">0/0 lolos | Dual-ML siap</span>
+          </div>
+        </div>
+
+        <div class="table-container desktop-only">
+          <table class="data-table" id="heatmapTable">
+            <thead>
+              <tr>
+                <th style="width: 7%;">Rank</th>
+                <th style="width: 12%;">Simbol</th>
+                <th style="width: 10%; text-align: right;">24h %</th>
+                <th style="width: 9%; text-align: right;">Heat</th>
+                <th style="width: 10%; text-align: right;">Step (bp)</th>
+                <th style="width: 10%; text-align: right;">ATR14</th>
+                <th style="width: 12%; text-align: right;">PF / ER30</th>
+                <th style="width: 14%; text-align: right;">OI Δ / Liq5m</th>
+                <th style="width: 7%; text-align: right;">Sprd</th>
+                <th style="width: 9%; text-align: center;">Gate</th>
+              </tr>
+            </thead>
+            <tbody id="heatmapTableBody">
+              <tr class="empty-row">
+                <td colspan="10">Memuat peringkat Heatmap antar-koin...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="market-cards-list mobile-only" id="heatmapCardsList">
+          <div class="card-empty-state">Memuat peringkat Heatmap antar-koin...</div>
+        </div>
+      </section>
+
       <!-- BOTTOM SPLIT: TRADES LOG & CONSOLE -->
       <div class="split-grid">
         <!-- RECENT TRADES & COIN LEADERBOARD -->

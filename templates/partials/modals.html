@@ -178,6 +178,7 @@
               <option value="follow_sr">Follow Step SR (1-Step Trail SL)</option>
               <option value="sr_flip">Pure S/R Hold &amp; Flip (Profit Cooldown | Loss Switch)</option>
               <option value="atr_wide">ATR-Wide (1.2/1.5/0.6 + ML Top-30%)</option>
+              <option value="atr_scalp">ATR-Scalp (TP1 50% + BE + Dual-ML)</option>
               <option value="single">Single Net ROI Trail (% Margin)</option>
             </select>
           </div>
@@ -376,6 +377,51 @@
               <div class="form-group">
                 <label for="coinAtrMlTopPct">Top ML (%)</label>
                 <input type="number" id="coinAtrMlTopPct" class="form-input" step="5" min="5" max="95" value="30">
+              </div>
+            </div>
+          </div>
+
+          <!-- ATR-Scalp Dual-ML Params -->
+          <div id="coinStratAtrScalpSec" class="dynamic-strat-sec" style="display: none;">
+            <div class="form-section-title">Parameter ATR-Scalp (TP1 + BE + Dual-ML)</div>
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label for="coinScalpTp1SizePct">Porsi TP1 (%)</label>
+                <input type="number" id="coinScalpTp1SizePct" class="form-input" step="5" min="10" max="90" value="50">
+              </div>
+              <div class="form-group">
+                <label for="coinScalpTp1Mult">TP1 (x Step)</label>
+                <input type="number" id="coinScalpTp1Mult" class="form-input" step="0.05" min="0.2" max="5" value="0.80">
+              </div>
+            </div>
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label for="coinScalpSlMult">SL Awal (x Step)</label>
+                <input type="number" id="coinScalpSlMult" class="form-input" step="0.05" min="0.3" max="10" value="1.25">
+              </div>
+              <div class="form-group">
+                <label for="coinScalpActMult">Akt. Runner (x Step)</label>
+                <input type="number" id="coinScalpActMult" class="form-input" step="0.05" min="0.3" max="10" value="1.30">
+              </div>
+            </div>
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label for="coinScalpCbMult">Callback (x Step)</label>
+                <input type="number" id="coinScalpCbMult" class="form-input" step="0.05" min="0.1" max="5" value="0.50">
+              </div>
+              <div class="form-group">
+                <label for="coinScalpMinStepBp">Min Step (bp)</label>
+                <input type="number" id="coinScalpMinStepBp" class="form-input" step="5" min="0" max="500" value="35">
+              </div>
+            </div>
+            <div class="form-grid-2" style="align-items: center;">
+              <label style="display: flex; align-items: center; gap: 8px; font-size: 12px; cursor: pointer;">
+                <input type="checkbox" id="coinScalpMlEnabled" checked style="width: 15px; height: 15px; accent-color: var(--color-cyan);">
+                <span>Filter Dual-ML</span>
+              </label>
+              <div class="form-group">
+                <label for="coinScalpMlMinProb">Min P(Win)</label>
+                <input type="number" id="coinScalpMlMinProb" class="form-input" step="0.01" min="0.30" max="0.95" value="0.55">
               </div>
             </div>
           </div>
