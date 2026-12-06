@@ -731,6 +731,8 @@ mod tests {
         assert!(html.contains("atrScalpModeSection"));
         assert!(html.contains("chkScalpAntiDestroyer"));
         assert!(html.contains("heatmapSection"));
+        assert!(html.contains("btnNavNotif"));
+        assert!(html.contains("navNotifPanel"));
 
         let js_resp = router
             .oneshot(

@@ -51,10 +51,30 @@ function checkAndroidBridge() {
       if (lbl && typeof window.AndroidBridge.getConnectionMode === "function") {
         const mode = window.AndroidBridge.getConnectionMode();
         const rUrl = typeof window.AndroidBridge.getRemoteServerUrl === "function" ? window.AndroidBridge.getRemoteServerUrl() : "";
-        lbl.textContent = mode === "remote" ? ("Remote VPS: " + (rUrl || "")) : "Server Lokal HP (Chaquopy Engine)";
+        lbl.textContent = mode === "remote" ? ("Remote VPS: " + (rUrl || "")) : "Server Lokal HP (Rust Engine)";
       }
     }
   }
+}
+
+function toggleNavNotifPanel(forceState) {
+  const panel = document.getElementById("navNotifPanel");
+  const btn = document.getElementById("btnNavNotif");
+  if (!panel) return;
+  const isOpen = panel.style.display !== "none";
+  const next = typeof forceState === "boolean" ? forceState : !isOpen;
+  panel.style.display = next ? "block" : "none";
+  if (btn) btn.setAttribute("aria-expanded", String(next));
+  if (next && typeof navNotifUnread !== "undefined") {
+    navNotifUnread = 0;
+    if (typeof renderNavNotifList === "function") renderNavNotifList();
+  }
+}
+
+function clearNavNotifs() {
+  if (typeof navNotifHistory !== "undefined") navNotifHistory.length = 0;
+  if (typeof navNotifUnread !== "undefined") navNotifUnread = 0;
+  if (typeof renderNavNotifList === "function") renderNavNotifList();
 }
 
 function openServerConfigFromWeb() {
@@ -241,6 +261,8 @@ window.downloadLogFile = downloadLogFile;
 window.toggleTheme = toggleTheme;
 window.checkAndroidBridge = checkAndroidBridge;
 window.openServerConfigFromWeb = openServerConfigFromWeb;
+window.toggleNavNotifPanel = toggleNavNotifPanel;
+window.clearNavNotifs = clearNavNotifs;
 window.setHelpTip = setHelpTip;
 window.closeHelpTip = closeHelpTip;
 window.toggleHelpTip = toggleHelpTip;

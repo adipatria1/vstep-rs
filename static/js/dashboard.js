@@ -47,6 +47,11 @@ function renderDashboard(data) {
   // 2. Engine Status & Mode + Transition Notifications
   const sg = data.session_guard || {};
   const st = data.status || "STOPPED";
+  const chopNow = !!data.config_summary?.market_chop_active;
+  if (typeof window._lastChopState === "boolean" && !window._lastChopState && chopNow) {
+    showToast("Market Chop Brake aktif: entry baru ditahan 15m untuk hindari pasar choppy.", "warning");
+  }
+  window._lastChopState = chopNow;
   if (lastBotStatus !== null && lastBotStatus !== st) {
     if (st === "RUNNING" && (lastBotStatus === "STARTING" || lastBotStatus === "STOPPED" || lastBotStatus === "ERROR")) {
       showToast("Bot berhasil dijalankan dan memantau pasar!", "success");

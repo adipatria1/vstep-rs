@@ -10,6 +10,24 @@ html, body {
 
 /* 1. TABLET & SMALL LAPTOP (641px - 1024px) */
 @media (max-width: 1024px) {
+  .topbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+  .topbar-row-main {
+    justify-content: space-between;
+  }
+  .topbar-actions {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%;
+  }
+  .topbar-actions .btn {
+    min-height: 44px;
+    width: 100%;
+  }
   .metrics-grid {
     grid-template-columns: repeat(3, 1fr);
     gap: 10px;
@@ -20,6 +38,64 @@ html, body {
   .coin-leaderboard-cards {
     grid-template-columns: repeat(2, 1fr);
   }
+}
+
+.nav-notif-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  background-color: var(--color-red);
+  color: #fffcf0;
+  font-size: 9px;
+  font-weight: 700;
+  border: 1px solid var(--border-pixel-black);
+}
+
+.nav-notif-panel {
+  margin-bottom: 14px;
+  padding: 12px;
+  background-color: var(--bg-surface);
+  border: 3px solid var(--border-pixel-black);
+  box-shadow: var(--pixel-shadow);
+  max-width: 100%;
+}
+
+.nav-notif-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.nav-notif-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.nav-notif-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  background-color: var(--bg-surface-elevated);
+  border: 2px solid var(--border-pixel-black);
+  font-size: 11px;
+  word-break: break-word;
+}
+
+.nav-notif-empty {
+  font-size: 11px;
+  color: var(--text-muted);
+  padding: 6px 0;
 }
 
 @media (min-width: 641px) and (max-width: 768px) {
@@ -101,7 +177,8 @@ html, body {
     width: 100%;
   }
 
-  .topbar-actions #btnStart {
+  .topbar-actions #btnStart,
+  .topbar-actions #btnStop {
     grid-column: span 2;
   }
 
@@ -286,7 +363,8 @@ html, body {
   }
 
   .toast-container {
-    top: calc(12px + env(safe-area-inset-top, 0px));
+    top: auto;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
     left: 50%;
     transform: translateX(-50%);
     width: calc(100vw - 24px);
