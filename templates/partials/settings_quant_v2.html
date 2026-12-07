@@ -168,13 +168,13 @@
             <div class="form-group" style="margin-bottom: 8px;">
               <div class="checkbox-tip-row">
                 <label class="dialog-checkbox-wrap" style="cursor: pointer; display: flex; align-items: center; gap: 8px;">
-                  <input type="checkbox" id="chkQ2AntiDestroyer" checked onchange="toggleQ2AntiDestroyer(this.checked); markQuantV2Custom();">
+                  <input type="checkbox" id="chkQ2AntiDestroyer" onchange="toggleQ2AntiDestroyer(this.checked); markQuantV2Custom();">
                   <span style="font-weight: 600; color: var(--text-primary);">Aktifkan Anti-Perusak (Enable / Disable)</span>
                 </label>
                 <button type="button" class="help-tip-btn" data-tip="Membatasi step terlalu lebar &amp; membatasi rugi maksimal per trade (% margin)." aria-label="Tips Anti-Perusak Quant V2" aria-expanded="false" aria-controls="helpTipPopover">?</button>
               </div>
             </div>
-            <div id="secQ2AntiDestroyerInputs">
+            <div id="secQ2AntiDestroyerInputs" style="display: none;">
               <div class="form-row">
                 <div class="form-group">
                   <label for="cfgQ2MaxStepBp">Max Step (bp)</label>

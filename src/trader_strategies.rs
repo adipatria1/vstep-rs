@@ -2049,7 +2049,7 @@ mod tests {
             scalp_ml_enabled: true,
             scalp_ml_min_prob: 0.55,
             scalp_ml_min_ret_bp: 2.0,
-            scalp_anti_destroyer: true,
+            scalp_anti_destroyer: false,
             scalp_max_step_bp: 130.0,
             scalp_max_loss_roi_pct: 70.0,
             scalp_min_coin_pf: 0.95,

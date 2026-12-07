@@ -801,6 +801,9 @@ mod tests {
         assert_eq!(disk_cfg.demo_api_key, "secret_demo_k");
         assert_eq!(disk_cfg.demo_api_secret, "secret_demo_s");
         assert_eq!(disk_cfg.interval, "5m");
+        assert!(!disk_cfg.scalp_anti_destroyer);
+        assert!(!disk_cfg.q2_anti_destroyer);
+        assert!(!disk_cfg.coin_guard_enabled);
 
         // Verify dedicated atr_wide_ml mode normalization via merge_and_normalize_config
         let atr_patch = json!({

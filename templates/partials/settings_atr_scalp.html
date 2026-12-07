@@ -163,13 +163,13 @@
             <div class="form-group" style="margin-bottom: 8px;">
               <div class="checkbox-tip-row">
                 <label class="dialog-checkbox-wrap" style="cursor: pointer; display: flex; align-items: center; gap: 8px;">
-                  <input type="checkbox" id="chkScalpAntiDestroyer" checked onchange="toggleScalpAntiDestroyer(this.checked); markAtrScalpCustom();">
+                  <input type="checkbox" id="chkScalpAntiDestroyer" onchange="toggleScalpAntiDestroyer(this.checked); markAtrScalpCustom();">
                   <span style="font-weight: 600; color: var(--text-primary);">Aktifkan Anti-Perusak (Enable / Disable)</span>
                 </label>
                 <button type="button" class="help-tip-btn" data-tip="Membatasi Step lebar di leverage tinggi, membatasi rugi per trade (% margin), menyaring koin Profit Factor rendah, dan jeda saat pasar choppy massal." aria-label="Tips Anti-Perusak" aria-expanded="false" aria-controls="helpTipPopover">?</button>
               </div>
             </div>
-            <div id="secScalpAntiDestroyerInputs">
+            <div id="secScalpAntiDestroyerInputs" style="display: none;">
               <div class="form-row">
                 <div class="form-group">
                   <label for="cfgScalpMaxStepBp">Max Step (bp)</label>

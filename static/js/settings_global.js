@@ -846,7 +846,7 @@ async function openSettings() {
     if (chkSc) chkSc.checked = currentConfig.scalp_ml_enabled !== undefined ? !!currentConfig.scalp_ml_enabled : true;
     setSv("cfgScalpMlMinProb", currentConfig.scalp_ml_min_prob !== undefined ? currentConfig.scalp_ml_min_prob : 0.55);
     setSv("cfgScalpMlMinRetBp", currentConfig.scalp_ml_min_ret_bp !== undefined ? currentConfig.scalp_ml_min_ret_bp : 2.0);
-    const antiOn = currentConfig.scalp_anti_destroyer !== undefined ? !!currentConfig.scalp_anti_destroyer : true;
+    const antiOn = currentConfig.scalp_anti_destroyer !== undefined ? !!currentConfig.scalp_anti_destroyer : false;
     const chkAnti = document.getElementById("chkScalpAntiDestroyer");
     if (chkAnti) chkAnti.checked = antiOn;
     if (typeof toggleScalpAntiDestroyer === "function") toggleScalpAntiDestroyer(antiOn);
@@ -883,7 +883,7 @@ async function openSettings() {
     if (chkQ2Ml) chkQ2Ml.checked = currentConfig.q2_ml_enabled !== undefined ? !!currentConfig.q2_ml_enabled : true;
     setSv("cfgQ2MlMinProb", currentConfig.q2_ml_min_prob !== undefined ? currentConfig.q2_ml_min_prob : 0.55);
     setSv("cfgQ2MlMinRetBp", currentConfig.q2_ml_min_ret_bp !== undefined ? currentConfig.q2_ml_min_ret_bp : 2.0);
-    const q2AntiOn = currentConfig.q2_anti_destroyer !== undefined ? !!currentConfig.q2_anti_destroyer : true;
+    const q2AntiOn = currentConfig.q2_anti_destroyer !== undefined ? !!currentConfig.q2_anti_destroyer : false;
     const chkQ2Anti = document.getElementById("chkQ2AntiDestroyer");
     if (chkQ2Anti) chkQ2Anti.checked = q2AntiOn;
     if (typeof toggleQ2AntiDestroyer === "function") toggleQ2AntiDestroyer(q2AntiOn);
@@ -1265,7 +1265,7 @@ async function saveSettingsForm() {
       const v = parseFloat(document.getElementById("cfgScalpMlMinRetBp")?.value);
       return Number.isNaN(v) ? 2.0 : v;
     })(),
-    scalp_anti_destroyer: document.getElementById("chkScalpAntiDestroyer") ? document.getElementById("chkScalpAntiDestroyer").checked : true,
+    scalp_anti_destroyer: document.getElementById("chkScalpAntiDestroyer") ? document.getElementById("chkScalpAntiDestroyer").checked : false,
     scalp_max_step_bp: (() => {
       const v = parseFloat(document.getElementById("cfgScalpMaxStepBp")?.value);
       return Number.isNaN(v) ? 130.0 : Math.max(0, v);
@@ -1332,7 +1332,7 @@ async function saveSettingsForm() {
       const v = parseFloat(document.getElementById("cfgQ2MlMinRetBp")?.value);
       return Number.isNaN(v) ? 2.0 : v;
     })(),
-    q2_anti_destroyer: document.getElementById("chkQ2AntiDestroyer") ? document.getElementById("chkQ2AntiDestroyer").checked : true,
+    q2_anti_destroyer: document.getElementById("chkQ2AntiDestroyer") ? document.getElementById("chkQ2AntiDestroyer").checked : false,
     q2_max_loss_roi_pct: (() => {
       const v = parseFloat(document.getElementById("cfgQ2MaxLossRoiPct")?.value);
       return Number.isNaN(v) ? 150.0 : Math.max(0, v);

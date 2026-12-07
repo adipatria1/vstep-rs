@@ -109,7 +109,7 @@ const ATR_SCALP_PRESETS_JS = {
     scalp_act_mult: 1.30, scalp_cb_mult: 0.50, scalp_max_hold_bars: 120,
     scalp_min_step_bp: 35, scalp_max_atr_bp: 95, scalp_max_spread_bp: 9, scalp_hm_min_rank: 0.35,
     scalp_ml_enabled: true, scalp_ml_min_prob: 0.55, scalp_ml_min_ret_bp: 2.0,
-    scalp_anti_destroyer: true, scalp_max_step_bp: 130, scalp_max_loss_roi_pct: 70, scalp_min_coin_pf: 0.95, scalp_coin_max_dd_mult: 2.0,
+    scalp_anti_destroyer: false, scalp_max_step_bp: 130, scalp_max_loss_roi_pct: 70, scalp_min_coin_pf: 0.95, scalp_coin_max_dd_mult: 2.0,
     desc: "Champion Riset Kartu 6: 1m ATR (100/2.0x) + TP1 50%@0.80x + BE(+12bp) + Dual-ML (Ridge+GBDT) + Heatmap Top-65%."
   },
   scalp_3m_safe: {
@@ -119,7 +119,7 @@ const ATR_SCALP_PRESETS_JS = {
     scalp_act_mult: 1.40, scalp_cb_mult: 0.50, scalp_max_hold_bars: 90,
     scalp_min_step_bp: 45, scalp_max_atr_bp: 110, scalp_max_spread_bp: 9, scalp_hm_min_rank: 0.35,
     scalp_ml_enabled: true, scalp_ml_min_prob: 0.55, scalp_ml_min_ret_bp: 2.0,
-    scalp_anti_destroyer: true, scalp_max_step_bp: 150, scalp_max_loss_roi_pct: 70, scalp_min_coin_pf: 0.95, scalp_coin_max_dd_mult: 2.0,
+    scalp_anti_destroyer: false, scalp_max_step_bp: 150, scalp_max_loss_roi_pct: 70, scalp_min_coin_pf: 0.95, scalp_coin_max_dd_mult: 2.0,
     desc: "Alternatif 3m ATR 100/2.0x Dual-ML Heatmap: step lebih lebar & tahan noise."
   },
   scalp_5m_wide: {
@@ -129,7 +129,7 @@ const ATR_SCALP_PRESETS_JS = {
     scalp_act_mult: 1.45, scalp_cb_mult: 0.55, scalp_max_hold_bars: 72,
     scalp_min_step_bp: 50, scalp_max_atr_bp: 120, scalp_max_spread_bp: 9, scalp_hm_min_rank: 0.35,
     scalp_ml_enabled: true, scalp_ml_min_prob: 0.55, scalp_ml_min_ret_bp: 2.5,
-    scalp_anti_destroyer: true, scalp_max_step_bp: 180, scalp_max_loss_roi_pct: 70, scalp_min_coin_pf: 0.95, scalp_coin_max_dd_mult: 2.0,
+    scalp_anti_destroyer: false, scalp_max_step_bp: 180, scalp_max_loss_roi_pct: 70, scalp_min_coin_pf: 0.95, scalp_coin_max_dd_mult: 2.0,
     desc: "Timeframe 5m ATR 200/1.0x Dual-ML Heatmap: frekuensi lebih jarang & step swing pendek."
   }
 };
@@ -141,7 +141,7 @@ const QUANT_V2_PRESETS_JS = {
     tp1_size_pct: 50, tp1_mult: 1.30, sl_mult: 1.00, act_mult: 1.50, cb_mult: 0.45, max_hold_bars: 36,
     min_step_bp: 50, max_atr_bp: 150, max_spread_bp: 9, hm_min_rank: 0.35,
     ml_enabled: true, ml_min_prob: 0.55, ml_min_ret_bp: 2.0,
-    anti_destroyer: true, max_step_bp: 220, max_loss_roi_pct: 150, min_coin_pf: 0.0, coin_max_dd_mult: 2.0,
+    anti_destroyer: false, max_step_bp: 220, max_loss_roi_pct: 150, min_coin_pf: 0.0, coin_max_dd_mult: 2.0,
     desc: "Champion 5m (20.38M Ticks): ATR 100/2.0x + EW-LogReg & EW-Ridge (HL 12h) + SplitTP1 50%@1.30x (Bot Max3 PF 2.53 | +44.77% | t=+3.32)."
   },
   q2_1m_dl: {
@@ -150,7 +150,7 @@ const QUANT_V2_PRESETS_JS = {
     tp1_size_pct: 50, tp1_mult: 1.20, sl_mult: 0.95, act_mult: 1.40, cb_mult: 0.45, max_hold_bars: 180,
     min_step_bp: 50, max_atr_bp: 65, max_spread_bp: 9, hm_min_rank: 0.35,
     ml_enabled: true, ml_min_prob: 0.55, ml_min_ret_bp: 2.0,
-    anti_destroyer: true, max_step_bp: 220, max_loss_roi_pct: 150, min_coin_pf: 0.0, coin_max_dd_mult: 2.0,
+    anti_destroyer: false, max_step_bp: 220, max_loss_roi_pct: 150, min_coin_pf: 0.0, coin_max_dd_mult: 2.0,
     desc: "Champion 1m DL (20.38M Ticks): Hybrid ATR+ER (3.8*(1+0.5*(1-ER150))) + Bag5-ResMLP (48 Fitur) + EW Consensus (Bot Max3 PF 1.84 | +28.64%)."
   }
 };
