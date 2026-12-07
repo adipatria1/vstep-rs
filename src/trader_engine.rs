@@ -456,7 +456,6 @@ impl SymbolTrader {
         }
 
         if self.cfg.trail_strategy == "quantum_1m" {
-            self.handle_quantum_1m_bar().await;
             return;
         }
         if self.cfg.trail_strategy == "fvg_er_quant" {
