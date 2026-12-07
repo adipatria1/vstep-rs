@@ -1,9 +1,9 @@
 {
   "trading_env": "demo",
-  "demo_api_key": "",
-  "demo_api_secret": "",
-  "live_api_key": "",
-  "live_api_secret": "",
+  "demo_api_key": "JT6vmvV8j89BBDJKjO7hvqF8ooyOAAtVVPm3akFItiO8r9lZgfk5It6WCV4GOyuP",
+  "demo_api_secret": "U9GkBkPnkoIw52XGsgMuxrc1eLAvMRoQ1BRxnwy7irrdF3y9QqMgqt9JCI3QZfGh",
+  "live_api_key": "xjdk",
+  "live_api_secret": "djej",
   "execution_profile": "global",
   "coin_mode": "top_gainers_losers",
   "max_active_coins": 2,
