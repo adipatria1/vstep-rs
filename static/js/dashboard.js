@@ -144,9 +144,11 @@ function renderDashboard(data) {
     if (typeof renderArbitrageMonitor === "function") {
       renderArbitrageMonitor(data.arb_pairs, data.arb_trades, data.arb_summary, st === "RUNNING");
     }
+    const hmSec = document.getElementById("heatmapSection");
+    if (hmSec) hmSec.style.display = "none";
   } else {
     renderMarketData(data.market);
-    renderHeatmapSection(data.heatmap, data.config_summary?.scalp_ml_samples, data.config_summary);
+    renderHeatmapSection(data.heatmap, data.config_summary?.scalp_ml_samples, data.config_summary, false, st);
     renderTradesTable(data.trades);
   }
 
@@ -555,12 +557,27 @@ function renderMarketData(rows, fromPaginator = false) {
 let lastHeatmapHtmlCache = "";
 let lastHeatmapCardsCache = "";
 let lastHeatmapRows = [];
+let lastHeatmapScalpSamples = null;
+let lastHeatmapCfgSum = null;
 let currentHeatmapPage = 1;
 const HEATMAP_PAGE_SIZE = 5;
 
-function renderHeatmapSection(rows, scalpSamples, cfgSum, fromPaginator = false) {
+function renderHeatmapSection(rows, scalpSamples, cfgSum, fromPaginator = false, botStatus = lastBotStatus) {
   const sec = document.getElementById("heatmapSection");
   if (!sec) return;
+  if (!fromPaginator) {
+    lastHeatmapScalpSamples = scalpSamples;
+    lastHeatmapCfgSum = cfgSum;
+  }
+  const st = (botStatus || "STOPPED").toUpperCase();
+  if (st === "STOPPED") {
+    lastHeatmapRows = [];
+    lastHeatmapHtmlCache = "";
+    lastHeatmapCardsCache = "";
+    currentHeatmapPage = 1;
+    sec.style.display = "none";
+    return;
+  }
   const list = Array.isArray(rows) ? rows : [];
   lastHeatmapRows = list;
   const isScalpMode = (cfgSum?.bot_mode === "atr_scalp_ml") || (cfgSum?.trail_strategy === "atr_scalp");
@@ -698,13 +715,13 @@ function changeHeatmapPage(delta) {
   const next = currentHeatmapPage + delta;
   if (next >= 1 && next <= totalPages) {
     currentHeatmapPage = next;
-    renderHeatmapSection(lastHeatmapRows, null, { bot_mode: "atr_scalp_ml" }, true);
+    renderHeatmapSection(lastHeatmapRows, lastHeatmapScalpSamples, lastHeatmapCfgSum || { bot_mode: "atr_scalp_ml" }, true, lastBotStatus);
   }
 }
 
 function goToHeatmapPage(p) {
   currentHeatmapPage = p;
-  renderHeatmapSection(lastHeatmapRows, null, { bot_mode: "atr_scalp_ml" }, true);
+  renderHeatmapSection(lastHeatmapRows, lastHeatmapScalpSamples, lastHeatmapCfgSum || { bot_mode: "atr_scalp_ml" }, true, lastBotStatus);
 }
 
 function renderPaginationBar(opts) {

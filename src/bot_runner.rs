@@ -2411,6 +2411,18 @@ impl BotRunner {
             c.infos.clear();
             c.funding.clear();
             c.oi.clear();
+            c.prices.clear();
+            c.heatmap_rows.clear();
+            c.all_coin_ticks.clear();
+            c.atr_ml_model = None;
+            c.scalp_ml_model = None;
+            c.scalp_coin_pnl.clear();
+            c.scalp_coin_muted_until.clear();
+            c.coin_loss_streaks.clear();
+            c.coin_mute_strikes.clear();
+            c.coin_banned_session.clear();
+            c.scalp_mute_events.clear();
+            c.market_chop_until_ms = 0;
             c.strat_cfg = None;
             c.ws_connected = false;
             c.status = "STOPPED".into();
