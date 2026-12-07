@@ -26,8 +26,9 @@ use crate::market_workers::{
     setup_symbol, sync_server_time, trade_loop, websocket_worker, MarketSlot, SharedMarketRegistry,
 };
 use crate::ml_quant::{
-    compute_live_heatmap_rows, evaluate_coin_scalp_quality, parse_klines_to_ml_bars,
-    train_atr_ml_from_histories, train_scalp_ml_from_histories, HeatmapEvalCfg, MlBar,
+    compute_live_heatmap_rows, evaluate_coin_scalp_quality, parse_klines_to_ml_bars_with_er,
+    train_atr_ml_from_histories, train_quant_v2_from_histories, train_scalp_ml_from_histories,
+    HeatmapEvalCfg, MlBar,
 };
 use crate::state::{dstr, now_ms, quantize, BotContext, DEMO_REST_URL, LIVE_REST_URL};
 use crate::trader_engine::SymbolTrader;
@@ -111,6 +112,7 @@ fn build_global_strat_cfg(
     is_fvg_er: bool,
     is_atr_wide_mode: bool,
     is_atr_scalp_mode: bool,
+    is_quant_v2_mode: bool,
     coin_mode: &str,
 ) -> StratCfg {
     let base_url = if is_live { LIVE_REST_URL } else { DEMO_REST_URL };
@@ -129,6 +131,8 @@ fn build_global_strat_cfg(
         "fvg_er_quant"
     } else if is_atr_wide_mode {
         "atr_wide"
+    } else if is_quant_v2_mode {
+        "quant_v2"
     } else if is_atr_scalp_mode {
         "atr_scalp"
     } else {
@@ -137,7 +141,7 @@ fn build_global_strat_cfg(
     let trail_strategy = match raw_strat.to_ascii_lowercase().as_str() {
         "classic" | "single" | "stepped" | "hybrid" | "tp_runner" | "auto_quant"
         | "auto_quant_v2" | "follow_sr" | "sr_flip" | "fvg_er_quant" | "atr_wide"
-        | "atr_scalp" => raw_strat.to_ascii_lowercase(),
+        | "atr_scalp" | "quant_v2" => raw_strat.to_ascii_lowercase(),
         _ => "classic".into(),
     };
     let sr_shift_mode = if cfg.sr_shift_mode.eq_ignore_ascii_case("current") {
@@ -194,7 +198,7 @@ fn build_global_strat_cfg(
         margin_type: cfg.margin_type.clone(),
         margin_fixed: cfg.margin_fixed,
         coin_mode: coin_mode.to_string(),
-        max_active_coins: cfg.max_active_coins,
+        max_active_coins: if is_quant_v2_mode { cfg.q2_max_active_coins } else { cfg.max_active_coins },
         trail_strategy,
         trail_mode_type,
         trail_act,
@@ -250,25 +254,25 @@ fn build_global_strat_cfg(
         atr_max_hold_bars: cfg.atr_max_hold_bars.min(5000),
         atr_ml_enabled: cfg.atr_ml_enabled,
         atr_ml_top_pct: cfg.atr_ml_top_pct.clamp(5.0, 95.0),
-        scalp_tp1_size: (cfg.scalp_tp1_size_pct / 100.0).clamp(0.10, 0.90),
-        scalp_tp1_mult: cfg.scalp_tp1_mult.clamp(0.10, 5.0),
-        scalp_sl_mult: cfg.scalp_sl_mult.clamp(0.20, 10.0),
-        scalp_act_mult: cfg.scalp_act_mult.clamp(0.20, 10.0),
-        scalp_cb_mult: cfg.scalp_cb_mult.clamp(0.05, 5.0),
-        scalp_max_hold_bars: cfg.scalp_max_hold_bars.min(5000),
-        scalp_min_step_bp: cfg.scalp_min_step_bp.clamp(0.0, 500.0),
-        scalp_max_atr_bp: cfg.scalp_max_atr_bp.clamp(5.0, 2000.0),
-        scalp_max_spread_bp: cfg.scalp_max_spread_bp.clamp(1.0, 200.0),
-        scalp_hm_min_rank: cfg.scalp_hm_min_rank.clamp(0.0, 1.0),
-        scalp_ml_enabled: cfg.scalp_ml_enabled,
-        scalp_ml_min_prob: cfg.scalp_ml_min_prob.clamp(0.30, 0.95),
-        scalp_ml_min_ret_bp: cfg.scalp_ml_min_ret_bp.clamp(-50.0, 500.0),
-        scalp_anti_destroyer: cfg.scalp_anti_destroyer,
-        scalp_max_step_bp: cfg.scalp_max_step_bp.clamp(0.0, 1000.0),
-        scalp_max_loss_roi_pct: cfg.scalp_max_loss_roi_pct.clamp(0.0, 500.0),
-        scalp_min_coin_pf: cfg.scalp_min_coin_pf.clamp(0.0, 5.0),
-        scalp_coin_max_dd_mult: cfg.scalp_coin_max_dd_mult.clamp(0.0, 20.0),
-        scalp_scan_all_coins: cfg.scalp_scan_all_coins,
+        scalp_tp1_size: ((if is_quant_v2_mode { cfg.q2_tp1_size_pct } else { cfg.scalp_tp1_size_pct }) / 100.0).clamp(0.10, 0.90),
+        scalp_tp1_mult: (if is_quant_v2_mode { cfg.q2_tp1_mult } else { cfg.scalp_tp1_mult }).clamp(0.10, 5.0),
+        scalp_sl_mult: (if is_quant_v2_mode { cfg.q2_sl_mult } else { cfg.scalp_sl_mult }).clamp(0.20, 10.0),
+        scalp_act_mult: (if is_quant_v2_mode { cfg.q2_act_mult } else { cfg.scalp_act_mult }).clamp(0.20, 10.0),
+        scalp_cb_mult: (if is_quant_v2_mode { cfg.q2_cb_mult } else { cfg.scalp_cb_mult }).clamp(0.05, 5.0),
+        scalp_max_hold_bars: (if is_quant_v2_mode { cfg.q2_max_hold_bars } else { cfg.scalp_max_hold_bars }).min(5000),
+        scalp_min_step_bp: (if is_quant_v2_mode { cfg.q2_min_step_bp } else { cfg.scalp_min_step_bp }).clamp(0.0, 500.0),
+        scalp_max_atr_bp: (if is_quant_v2_mode { cfg.q2_max_atr_bp } else { cfg.scalp_max_atr_bp }).clamp(5.0, 2000.0),
+        scalp_max_spread_bp: (if is_quant_v2_mode { cfg.q2_max_spread_bp } else { cfg.scalp_max_spread_bp }).clamp(1.0, 200.0),
+        scalp_hm_min_rank: (if is_quant_v2_mode { cfg.q2_hm_min_rank } else { cfg.scalp_hm_min_rank }).clamp(0.0, 1.0),
+        scalp_ml_enabled: if is_quant_v2_mode { cfg.q2_ml_enabled } else { cfg.scalp_ml_enabled },
+        scalp_ml_min_prob: (if is_quant_v2_mode { cfg.q2_ml_min_prob } else { cfg.scalp_ml_min_prob }).clamp(0.30, 0.95),
+        scalp_ml_min_ret_bp: (if is_quant_v2_mode { cfg.q2_ml_min_ret_bp } else { cfg.scalp_ml_min_ret_bp }).clamp(-50.0, 500.0),
+        scalp_anti_destroyer: if is_quant_v2_mode { cfg.q2_anti_destroyer } else { cfg.scalp_anti_destroyer },
+        scalp_max_step_bp: (if is_quant_v2_mode { cfg.q2_max_step_bp } else { cfg.scalp_max_step_bp }).clamp(0.0, 1000.0),
+        scalp_max_loss_roi_pct: (if is_quant_v2_mode { cfg.q2_max_loss_roi_pct } else { cfg.scalp_max_loss_roi_pct }).clamp(0.0, 500.0),
+        scalp_min_coin_pf: (if is_quant_v2_mode { cfg.q2_min_coin_pf } else { cfg.scalp_min_coin_pf }).clamp(0.0, 5.0),
+        scalp_coin_max_dd_mult: (if is_quant_v2_mode { cfg.q2_coin_max_dd_mult } else { cfg.scalp_coin_max_dd_mult }).clamp(0.0, 20.0),
+        scalp_scan_all_coins: if is_quant_v2_mode { cfg.q2_scan_all_coins } else { cfg.scalp_scan_all_coins },
         coin_guard_enabled: cfg.coin_guard_enabled,
         coin_guard_max_dd_mult: cfg.coin_guard_max_dd_mult.clamp(0.0, 20.0),
         coin_guard_loss_streak: cfg.coin_guard_loss_streak.min(20),
@@ -872,6 +876,8 @@ impl BotRunner {
         let is_fvg_er = cfg.bot_mode.trim().eq_ignore_ascii_case("fvg_er_quant");
         let is_atr_wide_mode = cfg.bot_mode.trim().eq_ignore_ascii_case("atr_wide_ml");
         let is_atr_scalp_mode = cfg.bot_mode.trim().eq_ignore_ascii_case("atr_scalp_ml");
+        let is_quant_v2_mode = cfg.bot_mode.trim().eq_ignore_ascii_case("quant_ml_v2");
+        let is_scalp_pool_mode = is_atr_scalp_mode || is_quant_v2_mode;
         let custom_active_symbols: Vec<String> = cfg
             .coin_overrides
             .iter()
@@ -895,15 +901,30 @@ impl BotRunner {
                 "global".into()
             }
         };
-        let use_custom_profile = !is_fvg_er && !is_atr_wide_mode && !is_atr_scalp_mode && exec_profile == "custom";
+        let use_custom_profile = !is_fvg_er && !is_atr_wide_mode && !is_scalp_pool_mode && exec_profile == "custom";
 
         let mut coin_mode = if is_fvg_er {
             cfg.fvg_coin_source.trim().to_ascii_lowercase()
+        } else if is_quant_v2_mode {
+            cfg.q2_coin_mode.trim().to_ascii_lowercase()
         } else {
             cfg.coin_mode.trim().to_ascii_lowercase()
         };
-        let max_active_coins = cfg.max_active_coins;
-        let scanner_rescan_min = cfg.scanner_rescan_min.clamp(0.0, 1440.0);
+        let eff_manual_symbols = if is_quant_v2_mode {
+            cfg.q2_manual_symbols.clone()
+        } else {
+            cfg.symbols.clone()
+        };
+        let max_active_coins = if is_quant_v2_mode {
+            cfg.q2_max_active_coins
+        } else {
+            cfg.max_active_coins
+        };
+        let scanner_rescan_min = if is_quant_v2_mode {
+            cfg.q2_scanner_rescan_min.clamp(0.0, 1440.0)
+        } else {
+            cfg.scanner_rescan_min.clamp(0.0, 1440.0)
+        };
 
         let mut kline_cache: HashMap<String, Vec<Value>> = HashMap::new();
         let mut symbols: Vec<String>;
@@ -1000,7 +1021,7 @@ impl BotRunner {
                 );
             }
 
-            if is_atr_scalp_mode && coin_mode != "manual" {
+            if is_scalp_pool_mode && coin_mode != "manual" {
                 let pool_lim = scanner_limit_for_mode(&coin_mode, true, is_atr_wide_mode, max_active_coins);
                 let tmp_strat = build_global_strat_cfg(
                     &cfg,
@@ -1008,9 +1029,19 @@ impl BotRunner {
                     is_fvg_er,
                     is_atr_wide_mode,
                     is_atr_scalp_mode,
+                    is_quant_v2_mode,
                     &coin_mode,
                 );
-                let tmp_iv = cfg.interval.trim().to_ascii_lowercase();
+                let tmp_iv = if is_quant_v2_mode {
+                    cfg.q2_interval.trim().to_ascii_lowercase()
+                } else {
+                    cfg.interval.trim().to_ascii_lowercase()
+                };
+                let tmp_vt = if is_quant_v2_mode && cfg.q2_chop_buf > 0.0 {
+                    "HybridAtrEr"
+                } else {
+                    "ATR"
+                };
                 let scanned = self
                     .select_atr_scalp_pool(
                         &cfg,
@@ -1018,7 +1049,7 @@ impl BotRunner {
                         &coin_mode,
                         &tmp_iv,
                         "Anchor",
-                        "ATR",
+                        tmp_vt,
                         pool_lim,
                         &mut kline_cache,
                         None,
@@ -1027,7 +1058,7 @@ impl BotRunner {
                 if !scanned.is_empty() {
                     symbols = scanned;
                 } else {
-                    symbols = parse_csv_upper(&cfg.symbols)
+                    symbols = parse_csv_upper(&eff_manual_symbols)
                         .into_iter()
                         .map(ensure_usdt_suffix)
                         .collect();
@@ -1041,7 +1072,7 @@ impl BotRunner {
                     "cyan",
                     "info",
                 );
-                let scan_lim = scanner_limit_for_mode(&coin_mode, is_atr_scalp_mode, is_atr_wide_mode, max_active_coins);
+                let scan_lim = scanner_limit_for_mode(&coin_mode, is_scalp_pool_mode, is_atr_wide_mode, max_active_coins);
                 let min_vol = if cfg.coin_guard_enabled { 10_000_000.0 } else { 3_000_000.0 };
                 let scanned = if coin_mode == "all_coins" {
                     scan_all_coin_shortlist_with_rest_fallback(&self.http, &self.ctx, 12.0, scan_lim).await
@@ -1062,7 +1093,7 @@ impl BotRunner {
                         "info",
                     );
                 } else {
-                    symbols = parse_csv_upper(&cfg.symbols)
+                    symbols = parse_csv_upper(&eff_manual_symbols)
                         .into_iter()
                         .map(ensure_usdt_suffix)
                         .collect();
@@ -1073,7 +1104,7 @@ impl BotRunner {
             } else {
                 let mut seen = HashSet::new();
                 let mut list = Vec::new();
-                for s in parse_csv_upper(&cfg.symbols) {
+                for s in parse_csv_upper(&eff_manual_symbols) {
                     let sym_u = ensure_usdt_suffix(s);
                     if seen.insert(sym_u.clone()) {
                         list.push(sym_u);
@@ -1094,9 +1125,15 @@ impl BotRunner {
             }
         }
 
-        let interval = cfg.interval.trim().to_ascii_lowercase();
+        let interval = if is_quant_v2_mode {
+            cfg.q2_interval.trim().to_ascii_lowercase()
+        } else {
+            cfg.interval.trim().to_ascii_lowercase()
+        };
         let (line_mode, vol_type) = if is_fvg_er {
             ("Anchor".into(), "ER".into())
+        } else if is_quant_v2_mode {
+            ("Anchor".into(), if cfg.q2_chop_buf > 0.0 { "HybridAtrEr".into() } else { "ATR".into() })
         } else if is_atr_wide_mode || is_atr_scalp_mode {
             ("Anchor".into(), "ATR".into())
         } else {
@@ -1121,6 +1158,7 @@ impl BotRunner {
             is_fvg_er,
             is_atr_wide_mode,
             is_atr_scalp_mode,
+            is_quant_v2_mode,
             &coin_mode,
         );
 
@@ -1296,12 +1334,17 @@ impl BotRunner {
                 (line_mode.clone(), vol_type.clone())
             };
 
-            let s_vl = if use_custom { ov_opt.and_then(|o| ov_usize(o, "vol_len")).unwrap_or(cfg.vol_len) } else { cfg.vol_len };
-            let s_vm = if use_custom { ov_opt.and_then(|o| ov_f64(o, "vol_mult")).unwrap_or(cfg.vol_mult) } else { cfg.vol_mult };
+            let (base_vl, base_vm, base_bm, base_er, base_cb) = if is_quant_v2_mode {
+                (cfg.q2_vol_len, cfg.q2_vol_mult, cfg.q2_vol_mult, cfg.q2_er_len, cfg.q2_chop_buf)
+            } else {
+                (cfg.vol_len, cfg.vol_mult, cfg.er_base_mult, cfg.er_len, cfg.er_chop_buffer)
+            };
+            let s_vl = if use_custom { ov_opt.and_then(|o| ov_usize(o, "vol_len")).unwrap_or(base_vl) } else { base_vl };
+            let s_vm = if use_custom { ov_opt.and_then(|o| ov_f64(o, "vol_mult")).unwrap_or(base_vm) } else { base_vm };
             let s_tr = if use_custom { ov_opt.and_then(|o| ov_usize(o, "er_tr_len")).unwrap_or(cfg.er_tr_len) } else { cfg.er_tr_len };
-            let s_bm = if use_custom { ov_opt.and_then(|o| ov_f64(o, "er_base_mult")).unwrap_or(cfg.er_base_mult) } else { cfg.er_base_mult };
-            let s_er = if use_custom { ov_opt.and_then(|o| ov_usize(o, "er_len")).unwrap_or(cfg.er_len) } else { cfg.er_len };
-            let s_cb = if use_custom { ov_opt.and_then(|o| ov_f64(o, "er_chop_buffer")).unwrap_or(cfg.er_chop_buffer) } else { cfg.er_chop_buffer };
+            let s_bm = if use_custom { ov_opt.and_then(|o| ov_f64(o, "er_base_mult")).unwrap_or(base_bm) } else { base_bm };
+            let s_er = if use_custom { ov_opt.and_then(|o| ov_usize(o, "er_len")).unwrap_or(base_er) } else { base_er };
+            let s_cb = if use_custom { ov_opt.and_then(|o| ov_f64(o, "er_chop_buffer")).unwrap_or(base_cb) } else { base_cb };
 
             let mut eng = VolStepEngine::new(sym, &s_lm, &s_vt, s_vl, s_vm, &s_iv, s_tr, s_bm, s_er, s_cb);
             if is_fvg_er {
@@ -1377,8 +1420,9 @@ impl BotRunner {
                         && ov_bool(ov, "scalp_ml_enabled").unwrap_or(global_strat.scalp_ml_enabled)
                 })
             });
+        let needs_quant_v2_ml = global_strat.trail_strategy == "quant_v2" && global_strat.scalp_ml_enabled;
 
-        if needs_atr_ml || needs_scalp_ml {
+        if needs_atr_ml || needs_scalp_ml || needs_quant_v2_ml {
             self.refresh_ml_models(
                 &cfg,
                 &global_strat,
@@ -1389,6 +1433,7 @@ impl BotRunner {
                 Some(&engines),
                 needs_atr_ml,
                 needs_scalp_ml,
+                needs_quant_v2_ml,
             )
             .await;
         }
@@ -1483,7 +1528,7 @@ impl BotRunner {
         handles.push(tokio::spawn(open_interest_worker(self.http.clone(), Arc::clone(&self.ctx), Arc::clone(&registry))).abort_handle());
         handles.push(tokio::spawn(Arc::clone(self).session_guard_worker()).abort_handle());
 
-        if needs_atr_ml || needs_scalp_ml {
+        if needs_atr_ml || needs_scalp_ml || needs_quant_v2_ml {
             handles.push(
                 tokio::spawn(Arc::clone(self).ml_refresh_worker(
                     cfg.clone(),
@@ -1494,6 +1539,7 @@ impl BotRunner {
                     registry.clone(),
                     needs_atr_ml,
                     needs_scalp_ml,
+                    needs_quant_v2_ml,
                 ))
                 .abort_handle(),
             );
@@ -1508,7 +1554,7 @@ impl BotRunner {
         );
 
         if (matches!(coin_mode.as_str(), "all_coins" | "top_gainers" | "top_losers" | "top_gainers_losers")
-            || (is_atr_scalp_mode && coin_mode != "manual")
+            || (is_scalp_pool_mode && coin_mode != "manual")
             || (is_fvg_er && coin_mode == "all_liquid"))
             && scanner_rescan_min > 0.0
         {
@@ -1519,7 +1565,7 @@ impl BotRunner {
                     scanner_rescan_min,
                     is_fvg_er,
                     is_atr_wide_mode,
-                    is_atr_scalp_mode,
+                    is_scalp_pool_mode,
                     interval.clone(),
                     line_mode,
                     vol_type,
@@ -1799,7 +1845,12 @@ impl BotRunner {
                 let Some(kl) = kline_cache.get(sym) else {
                     continue;
                 };
-                parse_klines_to_ml_bars(kl, line_mode, vol_type, cfg.vol_len, cfg.vol_mult)
+                let (p_vl, p_vm, p_er, p_cb) = if strat.trail_strategy == "quant_v2" {
+                    (cfg.q2_vol_len, cfg.q2_vol_mult, cfg.q2_er_len, cfg.q2_chop_buf)
+                } else {
+                    (cfg.vol_len, cfg.vol_mult, cfg.er_len, cfg.er_chop_buffer)
+                };
+                parse_klines_to_ml_bars_with_er(kl, line_mode, vol_type, p_vl, p_vm, p_er, p_cb)
             };
 
             let cq = evaluate_coin_scalp_quality(
@@ -1842,9 +1893,11 @@ impl BotRunner {
                 format!("{}(PF{:.2}/WR{:.0}%{})", x.0, x.3, x.4, tag)
             })
             .collect();
+        let pool_lbl = if strat.trail_strategy == "quant_v2" { "Quant V2" } else { "ATR-Scalp" };
         self.ctx.write().await.add_log(
             format!(
-                "🔎 Screener (ATR-Scalp): {} dievaluasi | {} lolos OK, {} SKIP Anti-Perusak (Pool Heatmap: {}) | Top: {}",
+                "🔎 Screener ({}): {} dievaluasi | {} lolos OK, {} SKIP Anti-Perusak (Pool Heatmap: {}) | Top: {}",
+                pool_lbl,
                 candidates_order.len(),
                 ok_selected,
                 rej_cnt,
@@ -1880,6 +1933,7 @@ impl BotRunner {
         engines: Option<&HashMap<String, Arc<RwLock<VolStepEngine>>>>,
         train_wide: bool,
         train_scalp: bool,
+        train_quant_v2: bool,
     ) {
         let mut loaded_syms = HashSet::new();
         let mut histories: Vec<Vec<MlBar>> = Vec::new();
@@ -1912,14 +1966,19 @@ impl BotRunner {
             }
         }
 
+        let (m_vl, m_vm, m_er, m_cb) = if train_quant_v2 {
+            (cfg.q2_vol_len, cfg.q2_vol_mult, cfg.q2_er_len, cfg.q2_chop_buf)
+        } else {
+            (cfg.vol_len, cfg.vol_mult, cfg.er_len, cfg.er_chop_buffer)
+        };
         if btc_bars.is_none() {
             if let Ok(klines) = fetch_warmup_klines(&self.http, &self.ctx, "BTCUSDT", interval).await {
-                let bv = parse_klines_to_ml_bars(&klines, line_mode, vol_type, cfg.vol_len, cfg.vol_mult);
+                let bv = parse_klines_to_ml_bars_with_er(&klines, line_mode, vol_type, m_vl, m_vm, m_er, m_cb);
                 btc_bars = Some(bv);
             }
         }
 
-        // Pool across active anchor coins if fewer than 6 coins are active so Ridge never overfits on 1-3 symbols
+        // Pool across active anchor coins if fewer than 6 coins are active so Ridge/ML never overfits on 1-3 symbols
         let anchors = ["ETHUSDT", "SOLUSDT", "AVAXUSDT", "ADAUSDT", "DOGEUSDT", "SUIUSDT"];
         for sym in anchors {
             if histories.len() >= 6 {
@@ -1929,7 +1988,7 @@ impl BotRunner {
                 continue;
             }
             if let Ok(klines) = fetch_warmup_klines(&self.http, &self.ctx, sym, interval).await {
-                let bv = parse_klines_to_ml_bars(&klines, line_mode, vol_type, cfg.vol_len, cfg.vol_mult);
+                let bv = parse_klines_to_ml_bars_with_er(&klines, line_mode, vol_type, m_vl, m_vm, m_er, m_cb);
                 if bv.len() >= 160 {
                     loaded_syms.insert(sym.to_string());
                     histories.push(bv);
@@ -2010,6 +2069,50 @@ impl BotRunner {
                 );
             }
         }
+
+        if train_quant_v2 {
+            if let Some(trained) = train_quant_v2_from_histories(
+                &histories,
+                &btc_ref,
+                line_mode,
+                cfg.q2_use_dl,
+                cfg.q2_er_len,
+                strat.scalp_tp1_size,
+                strat.scalp_tp1_mult,
+                strat.scalp_sl_mult,
+                strat.scalp_act_mult,
+                strat.scalp_cb_mult,
+                strat.scalp_max_hold_bars,
+                now_ms(),
+            ) {
+                let n_samp = trained.n_samples;
+                let btc_r5 = trained.latest_btc_r5;
+                let btc_r15 = trained.latest_btc_r15;
+                let min_p = strat.scalp_ml_min_prob * 100.0;
+                let min_r = strat.scalp_ml_min_ret_bp;
+                let arch = if trained.use_dl_1m {
+                    "1m Hybrid ATR+ER + Bag5-ResMLP DL + EW"
+                } else {
+                    "5m Adaptive EW-ML (LogReg+Ridge HL=12h)"
+                };
+                let mut c = self.ctx.write().await;
+                c.quant_v2_ml_model = Some(trained);
+                c.add_log(
+                    format!(
+                        "🧠 Quant V2 [{}] aktif ({} koin, {} sampel TP1 | Gate P>={:.0}%, E[r]>={:+.1}bp | BTC r5={:+.1}bp r15={:+.1}bp)",
+                        arch, histories.len(), n_samp, min_p, min_r, btc_r5, btc_r15
+                    ),
+                    "bright_green",
+                    "info",
+                );
+            } else {
+                self.ctx.write().await.add_log(
+                    "⚠️ Quant V2 ML/DL: sampel S/R historis < 30, menunggu data cukup (Anti-Gap + Heatmap tetap aktif).",
+                    "yellow",
+                    "warning",
+                );
+            }
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2023,6 +2126,7 @@ impl BotRunner {
         registry: SharedMarketRegistry,
         train_wide: bool,
         train_scalp: bool,
+        train_quant_v2: bool,
     ) {
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(1800)).await;
@@ -2036,6 +2140,7 @@ impl BotRunner {
                 None,
                 train_wide,
                 train_scalp,
+                train_quant_v2,
             )
             .await;
         }
@@ -2416,6 +2521,7 @@ impl BotRunner {
             c.all_coin_ticks.clear();
             c.atr_ml_model = None;
             c.scalp_ml_model = None;
+            c.quant_v2_ml_model = None;
             c.scalp_coin_pnl.clear();
             c.scalp_coin_muted_until.clear();
             c.coin_loss_streaks.clear();

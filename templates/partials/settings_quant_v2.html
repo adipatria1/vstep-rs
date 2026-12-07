@@ -1,0 +1,200 @@
+        <!-- VOLSTEP QUANT ML + DL (KARTU 7: 5m EW-ML & 1m HYBRID ATR+ER + RESMLP DEEP LEARNING) -->
+        <div id="quantV2ModeSection" style="display: none;">
+          <div class="form-section">
+            <div class="form-section-title">1. Preset, Timeframe &amp; VolStep (ATR / Hybrid ATR+ER)</div>
+            <div class="form-group">
+              <div class="label-tip-row">
+                <label for="cfgQ2Preset">Pilih Preset Riset (20.38M-Tick Validated)</label>
+                <button type="button" class="help-tip-btn" id="tipQ2Preset" data-tip="Dua strategi champion 20.38M-Tick dalam satu kartu: 5m Adaptive EW-ML (PF 2.53 | +44.77%) &amp; 1m Hybrid ATR+ER + Bag5-ResMLP Deep Learning (PF 1.84 | +28.64%)." aria-label="Tips Preset Quant ML DL" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+              </div>
+              <select id="cfgQ2Preset" class="form-select" onchange="applyQuantV2Preset(this.value)">
+                <option value="q2_5m_ew" selected>* 5m Adaptive EW-ML SplitTP1 (PF 2.53 | +44.77%)</option>
+                <option value="q2_1m_dl">1m Hybrid ATR+ER + ResMLP Deep Learning (PF 1.84 | +28.64%)</option>
+                <option value="custom">Custom (Manual)</option>
+              </select>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="cfgQ2Interval">Timeframe Candle</label>
+                <select id="cfgQ2Interval" class="form-select" onchange="markQuantV2Custom()">
+                  <option value="1m">1m (Hybrid ATR+ER + DL)</option>
+                  <option value="3m">3m (Intraday)</option>
+                  <option value="5m" selected>5m (EW-ML Champion)</option>
+                  <option value="15m">15m (Wide)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <div class="label-tip-row">
+                  <label for="cfgQ2VolLen">ATR Length</label>
+                  <button type="button" class="help-tip-btn" data-tip="Panjang Wilder RMA ATR Anchor (default 100 bar)." aria-label="Tips ATR Length Quant V2" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+                </div>
+                <input type="number" id="cfgQ2VolLen" class="form-input" min="20" max="500" step="10" value="100" onchange="markQuantV2Custom()">
+              </div>
+            </div>
+
+            <div class="form-row" style="margin-top: 8px;">
+              <div class="form-group">
+                <div class="label-tip-row">
+                  <label for="cfgQ2VolMult">Step Multiplier (x ATR)</label>
+                  <button type="button" class="help-tip-btn" data-tip="2.0 untuk 5m EW-ML; 3.8 untuk 1m Hybrid ATR+ER agar kebal noise mikro." aria-label="Tips Multiplier Quant V2" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+                </div>
+                <input type="number" id="cfgQ2VolMult" class="form-input" min="0.5" max="15" step="0.1" value="2.0" onchange="markQuantV2Custom()">
+              </div>
+              <div class="form-group">
+                <div class="label-tip-row">
+                  <label for="cfgQ2ChopBuf">Chop ER Buffer (0=ATR, 0.5=Hybrid)</label>
+                  <button type="button" class="help-tip-btn" data-tip="Step = ATR * mult * (1 + buf * (1 - ER)). 0 = Anchor ATR murni (5m), 0.5 = Hybrid ATR+ER melebar saat sideways 1m." aria-label="Tips Chop ER Buffer" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+                </div>
+                <input type="number" id="cfgQ2ChopBuf" class="form-input" min="0" max="2.0" step="0.05" value="0" onchange="markQuantV2Custom()">
+              </div>
+            </div>
+
+            <div class="form-group" style="margin-top: 8px;">
+              <label for="cfgQ2ErLen">Efficiency Ratio Window (Bar)</label>
+              <input type="number" id="cfgQ2ErLen" class="form-input" min="20" max="500" step="10" value="150" onchange="markQuantV2Custom()">
+            </div>
+          </div>
+
+          <div class="form-section">
+            <div class="form-section-title">2. Pool 20 Koin Heatmap &amp; Slot Posisi</div>
+            <div class="form-group">
+              <div class="label-tip-row">
+                <label for="cfgQ2CoinMode">Sumber Koin Scanner</label>
+                <button type="button" class="help-tip-btn" data-tip="Scan All Coin memantau pasar futures via WS !ticker@arr + filter likuiditas &amp; anti-perusak, membatasi posisi aktif sesuai Maks Slot." aria-label="Tips Sumber Koin Quant V2" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+              </div>
+              <select id="cfgQ2CoinMode" class="form-select" onchange="switchQ2CoinSource(this.value); markQuantV2Custom();">
+                <option value="all_coins" selected>* Scan All Coin (WS !ticker@arr + Anti-Perusak)</option>
+                <option value="top_gainers_losers">Top 10 Gainer + Top 10 Loser (20 Koin Heatmap)</option>
+                <option value="top_gainers">Top 10 Gainers (24 Jam)</option>
+                <option value="top_losers">Top 10 Losers (24 Jam)</option>
+                <option value="manual">Manual (Daftar Koin)</option>
+              </select>
+            </div>
+
+            <div id="secQ2ManualCoins" class="form-group" style="display: none;">
+              <label for="cfgQ2ManualSymbols">Daftar Simbol Manual</label>
+              <input type="text" id="cfgQ2ManualSymbols" class="form-input" value="BTCUSDT,ETHUSDT,SOLUSDT,DOGEUSDT,SUIUSDT,BNBUSDT" placeholder="BTCUSDT, ETHUSDT, SOLUSDT">
+            </div>
+
+            <div id="secQ2ScannerInputs" class="form-row">
+              <div class="form-group">
+                <label for="cfgQ2MaxCoins">Maks Posisi Simultan</label>
+                <input type="number" id="cfgQ2MaxCoins" class="form-input" min="1" max="20" step="1" value="3" onchange="markQuantV2Custom()">
+              </div>
+              <div class="form-group">
+                <label for="cfgQ2RescanMin">Re-Scan Pool (Menit)</label>
+                <input type="number" id="cfgQ2RescanMin" class="form-input" min="0" max="1440" step="5" value="10" onchange="markQuantV2Custom()">
+              </div>
+            </div>
+          </div>
+
+          <div class="form-section">
+            <div class="form-section-title">3. Partial TP1 + BE(+12bp) + Runner Trailing</div>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="cfgQ2Tp1SizePct">Porsi TP1 Limit (%)</label>
+                <input type="number" id="cfgQ2Tp1SizePct" class="form-input" step="5" min="10" max="90" value="50" onchange="markQuantV2Custom()">
+              </div>
+              <div class="form-group">
+                <label for="cfgQ2Tp1Mult">Target TP1 (x Step)</label>
+                <input type="number" id="cfgQ2Tp1Mult" class="form-input" step="0.05" min="0.2" max="5" value="1.30" onchange="markQuantV2Custom()">
+              </div>
+            </div>
+            <div class="form-row" style="margin-top: 8px;">
+              <div class="form-group">
+                <label for="cfgQ2SlMult">SL Awal (x Step)</label>
+                <input type="number" id="cfgQ2SlMult" class="form-input" step="0.05" min="0.3" max="10" value="1.00" onchange="markQuantV2Custom()">
+              </div>
+              <div class="form-group">
+                <label for="cfgQ2ActMult">Aktivasi Runner (x Step)</label>
+                <input type="number" id="cfgQ2ActMult" class="form-input" step="0.05" min="0.3" max="10" value="1.50" onchange="markQuantV2Custom()">
+              </div>
+            </div>
+            <div class="form-row" style="margin-top: 8px;">
+              <div class="form-group">
+                <label for="cfgQ2CbMult">Callback Runner (x Step)</label>
+                <input type="number" id="cfgQ2CbMult" class="form-input" step="0.05" min="0.1" max="5" value="0.45" onchange="markQuantV2Custom()">
+              </div>
+              <div class="form-group">
+                <label for="cfgQ2MaxHold">Max Hold (Bar)</label>
+                <input type="number" id="cfgQ2MaxHold" class="form-input" step="4" min="0" max="5000" value="36" onchange="markQuantV2Custom()">
+              </div>
+            </div>
+          </div>
+
+          <div class="form-section">
+            <div class="form-section-title">4. Anti-Gap, Heatmap &amp; Model ML / DL Consensus</div>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="cfgQ2MinStepBp">Min Step (bp)</label>
+                <input type="number" id="cfgQ2MinStepBp" class="form-input" step="5" min="0" max="500" value="50" onchange="markQuantV2Custom()">
+              </div>
+              <div class="form-group">
+                <label for="cfgQ2MaxAtrBp">Max ATR14 (bp/bar)</label>
+                <input type="number" id="cfgQ2MaxAtrBp" class="form-input" step="5" min="10" max="1000" value="150" onchange="markQuantV2Custom()">
+              </div>
+            </div>
+            <div class="form-row" style="margin-top: 8px;">
+              <div class="form-group">
+                <label for="cfgQ2MaxSpreadBp">Max Spread/Slip (bp)</label>
+                <input type="number" id="cfgQ2MaxSpreadBp" class="form-input" step="1" min="1" max="100" value="9" onchange="markQuantV2Custom()">
+              </div>
+              <div class="form-group">
+                <label for="cfgQ2HmMinRank">Min Heatmap Rank (0-1)</label>
+                <input type="number" id="cfgQ2HmMinRank" class="form-input" step="0.05" min="0" max="0.95" value="0.35" onchange="markQuantV2Custom()">
+              </div>
+            </div>
+            <div class="form-row" style="margin-top: 8px; align-items: end;">
+              <div class="form-group">
+                <label style="display: flex; align-items: center; gap: 8px; font-size: 12px; cursor: pointer;">
+                  <input type="checkbox" id="chkQ2MlEnabled" checked style="width: 15px; height: 15px; accent-color: var(--color-cyan);">
+                  <span id="lblQ2MlArch">EW-ML (LogReg + Ridge HL 12h)</span>
+                </label>
+              </div>
+              <div class="form-group">
+                <label for="cfgQ2MlMinProb">Min P(Win) Consensus</label>
+                <input type="number" id="cfgQ2MlMinProb" class="form-input" step="0.01" min="0.30" max="0.95" value="0.55" onchange="markQuantV2Custom()">
+              </div>
+            </div>
+            <div class="form-group" style="margin-top: 8px;">
+              <label for="cfgQ2MlMinRetBp">Min E[Return] Ridge (bp)</label>
+              <input type="number" id="cfgQ2MlMinRetBp" class="form-input" step="0.5" min="-20" max="200" value="2.0" onchange="markQuantV2Custom()">
+            </div>
+          </div>
+
+          <div class="form-section">
+            <div class="form-section-title">5. Anti-Perusak &amp; Guard Leverage Tinggi</div>
+            <div class="form-group" style="margin-bottom: 8px;">
+              <div class="checkbox-tip-row">
+                <label class="dialog-checkbox-wrap" style="cursor: pointer; display: flex; align-items: center; gap: 8px;">
+                  <input type="checkbox" id="chkQ2AntiDestroyer" checked onchange="toggleQ2AntiDestroyer(this.checked); markQuantV2Custom();">
+                  <span style="font-weight: 600; color: var(--text-primary);">Aktifkan Anti-Perusak (Enable / Disable)</span>
+                </label>
+                <button type="button" class="help-tip-btn" data-tip="Membatasi step terlalu lebar &amp; membatasi rugi maksimal per trade (% margin)." aria-label="Tips Anti-Perusak Quant V2" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+              </div>
+            </div>
+            <div id="secQ2AntiDestroyerInputs">
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="cfgQ2MaxStepBp">Max Step (bp)</label>
+                  <input type="number" id="cfgQ2MaxStepBp" class="form-input" step="10" min="0" max="500" value="220" onchange="markQuantV2Custom()">
+                </div>
+                <div class="form-group">
+                  <label for="cfgQ2MaxLossRoiPct">Max Rugi / Trade (% Margin)</label>
+                  <input type="number" id="cfgQ2MaxLossRoiPct" class="form-input" step="10" min="0" max="300" value="150" onchange="markQuantV2Custom()">
+                </div>
+              </div>
+              <div class="form-row" style="margin-top: 8px;">
+                <div class="form-group">
+                  <label for="cfgQ2MinCoinPf">Min Profit Factor Koin (0=Off)</label>
+                  <input type="number" id="cfgQ2MinCoinPf" class="form-input" step="0.05" min="0" max="3" value="0" onchange="markQuantV2Custom()">
+                </div>
+                <div class="form-group">
+                  <label for="cfgQ2CoinMaxDdMult">Cooldown DD Koin (x Margin)</label>
+                  <input type="number" id="cfgQ2CoinMaxDdMult" class="form-input" step="0.5" min="0" max="10" value="2.0" onchange="markQuantV2Custom()">
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>

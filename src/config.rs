@@ -222,6 +222,36 @@ pub struct BotConfig {
     pub scalp_min_coin_pf: f64,
     pub scalp_coin_max_dd_mult: f64,
     pub scalp_scan_all_coins: bool,
+    pub q2_preset: String,
+    pub q2_interval: String,
+    pub q2_vol_len: usize,
+    pub q2_vol_mult: f64,
+    pub q2_er_len: usize,
+    pub q2_chop_buf: f64,
+    pub q2_use_dl: bool,
+    pub q2_coin_mode: String,
+    pub q2_manual_symbols: String,
+    pub q2_max_active_coins: usize,
+    pub q2_scanner_rescan_min: f64,
+    pub q2_tp1_size_pct: f64,
+    pub q2_tp1_mult: f64,
+    pub q2_sl_mult: f64,
+    pub q2_act_mult: f64,
+    pub q2_cb_mult: f64,
+    pub q2_max_hold_bars: usize,
+    pub q2_min_step_bp: f64,
+    pub q2_max_step_bp: f64,
+    pub q2_max_atr_bp: f64,
+    pub q2_max_spread_bp: f64,
+    pub q2_hm_min_rank: f64,
+    pub q2_ml_enabled: bool,
+    pub q2_ml_min_prob: f64,
+    pub q2_ml_min_ret_bp: f64,
+    pub q2_anti_destroyer: bool,
+    pub q2_max_loss_roi_pct: f64,
+    pub q2_min_coin_pf: f64,
+    pub q2_coin_max_dd_mult: f64,
+    pub q2_scan_all_coins: bool,
     pub coin_guard_enabled: bool,
     pub coin_guard_max_dd_mult: f64,
     pub coin_guard_loss_streak: usize,
@@ -374,6 +404,36 @@ impl Default for BotConfig {
             scalp_min_coin_pf: 0.95,
             scalp_coin_max_dd_mult: 2.0,
             scalp_scan_all_coins: true,
+            q2_preset: "q2_5m_ew".into(),
+            q2_interval: "5m".into(),
+            q2_vol_len: 100,
+            q2_vol_mult: 2.0,
+            q2_er_len: 150,
+            q2_chop_buf: 0.0,
+            q2_use_dl: false,
+            q2_coin_mode: "all_coins".into(),
+            q2_manual_symbols: "BTCUSDT,ETHUSDT,SOLUSDT,DOGEUSDT,SUIUSDT,BNBUSDT".into(),
+            q2_max_active_coins: 3,
+            q2_scanner_rescan_min: 10.0,
+            q2_tp1_size_pct: 50.0,
+            q2_tp1_mult: 1.30,
+            q2_sl_mult: 1.00,
+            q2_act_mult: 1.50,
+            q2_cb_mult: 0.45,
+            q2_max_hold_bars: 36,
+            q2_min_step_bp: 50.0,
+            q2_max_step_bp: 220.0,
+            q2_max_atr_bp: 150.0,
+            q2_max_spread_bp: 9.0,
+            q2_hm_min_rank: 0.35,
+            q2_ml_enabled: true,
+            q2_ml_min_prob: 0.55,
+            q2_ml_min_ret_bp: 2.0,
+            q2_anti_destroyer: true,
+            q2_max_loss_roi_pct: 150.0,
+            q2_min_coin_pf: 0.0,
+            q2_coin_max_dd_mult: 2.0,
+            q2_scan_all_coins: true,
             coin_guard_enabled: false,
             coin_guard_max_dd_mult: 2.0,
             coin_guard_loss_streak: 3,
@@ -592,6 +652,20 @@ pub fn merge_and_normalize_config(current: &BotConfig, patch: &Map<String, Value
         new_cfg.line_mode = "Anchor".into();
         new_cfg.vol_type = "ATR".into();
         new_cfg.trail_strategy = "atr_scalp".into();
+        new_cfg.execution_profile = "global".into();
+    } else if new_cfg.bot_mode.eq_ignore_ascii_case("quant_ml_v2") {
+        let preset = new_cfg.q2_preset.trim().to_ascii_lowercase();
+        new_cfg.q2_preset = if preset == "q2_1m_dl" { "q2_1m_dl".into() } else { "q2_5m_ew".into() };
+        new_cfg.q2_use_dl = new_cfg.q2_preset == "q2_1m_dl";
+        new_cfg.line_mode = "Anchor".into();
+        if new_cfg.q2_chop_buf > 0.0 {
+            new_cfg.ind_type = "hybrid_atr_er".into();
+            new_cfg.vol_type = "HybridAtrEr".into();
+        } else {
+            new_cfg.ind_type = "anchor_atr".into();
+            new_cfg.vol_type = "ATR".into();
+        }
+        new_cfg.trail_strategy = "quant_v2".into();
         new_cfg.execution_profile = "global".into();
     } else {
         match new_cfg.ind_type.trim().to_ascii_lowercase().as_str() {

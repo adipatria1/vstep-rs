@@ -289,8 +289,12 @@ const MODE_VIEW_META = {
     subtitle: "VolStep Anchor ATR (200/4.0), Exit 1.2/1.5/0.6x ATR & Filter ML Ridge",
   },
   atr_scalp_ml: {
-    title: "ATR-Scalp Dual-ML + Heatmap",
-    subtitle: "1m Anchor ATR + TP1 50% & BE(+12bp) + Heatmap 20 Koin + Ridge & GBDT 34 Fitur",
+    title: "ATR-Scalp ML",
+    subtitle: "1m Anchor ATR + Partial TP1 + BE(+12bp) + Heatmap 20 Koin & Dual-ML (Ridge + GBDT)",
+  },
+  quant_ml_v2: {
+    title: "Quant ML + DL",
+    subtitle: "20.38M-Tick Champions: 5m Adaptive EW-ML (PF 2.53) & 1m Hybrid ATR+ER + ResMLP Deep Learning (PF 1.84)",
   },
   arbitrage: {
     title: "Arbitrage & Stat-Arb",
@@ -306,6 +310,7 @@ function getSavedTradingMode(cfg) {
   if (botM === "fvg_er_quant") return "fvg_er";
   if (botM === "atr_wide_ml") return "atr_wide_ml";
   if (botM === "atr_scalp_ml") return "atr_scalp_ml";
+  if (botM === "quant_ml_v2") return "quant_ml_v2";
   let execP = String(c.execution_profile || "").toLowerCase();
   if (execP !== "global" && execP !== "custom") {
     const ovs = c.coin_overrides || {};
@@ -345,6 +350,7 @@ function refreshHubSummary() {
     ["arbitrage", "modeCardArbitrage", "hubBadgeArbitrage"],
     ["atr_wide_ml", "modeCardAtrWide", "hubBadgeAtrWide"],
     ["atr_scalp_ml", "modeCardAtrScalp", "hubBadgeAtrScalp"],
+    ["quant_ml_v2", "modeCardQuantV2", "hubBadgeQuantV2"],
   ];
   for (const [m, cardId, badgeId] of cardMap) {
     const card = document.getElementById(cardId);
@@ -392,6 +398,15 @@ function refreshHubSummary() {
     const vm = (c.bot_mode === "atr_scalp_ml" ? c.vol_mult : 2.0) || 2.0;
     const mlLbl = (c.scalp_ml_enabled !== false) ? `P>=${c.scalp_ml_min_prob ?? 0.55}` : "HM-Only";
     mScalp.textContent = `${tf} · ATR ${vl}/${vm} · ${mlLbl}`;
+  }
+  const mQ2 = document.getElementById("hubMetaQuantV2");
+  if (mQ2) {
+    const q2Pre = (c.q2_preset || "q2_5m_ew").toLowerCase();
+    const q2Tf = c.q2_interval || (q2Pre === "q2_1m_dl" ? "1m" : "5m");
+    const q2Vm = c.q2_vol_mult !== undefined ? c.q2_vol_mult : (q2Pre === "q2_1m_dl" ? 3.8 : 2.0);
+    const arch = (q2Pre === "q2_1m_dl" || c.q2_use_dl) ? "ResMLP DL + Hybrid ER" : "EW-ML HL 12h";
+    const probLbl = (c.q2_ml_enabled !== false) ? `P>=${c.q2_ml_min_prob ?? 0.55}` : "HM-Only";
+    mQ2.textContent = `${q2Tf} · ${arch} · Step ${q2Vm}x · ${probLbl}`;
   }
 }
 
@@ -477,6 +492,10 @@ function openSettingsView(view) {
   } else if (valid === "atr_scalp_ml") {
     if (typeof switchAppMode === "function") switchAppMode("trade");
     if (typeof switchBotMode === "function") switchBotMode("atr_scalp_ml");
+    switchSettingsTab("global");
+  } else if (valid === "quant_ml_v2") {
+    if (typeof switchAppMode === "function") switchAppMode("trade");
+    if (typeof switchBotMode === "function") switchBotMode("quant_ml_v2");
     switchSettingsTab("global");
   } else if (valid === "arbitrage") {
     if (typeof switchAppMode === "function") switchAppMode("arbitrage");
@@ -783,7 +802,7 @@ async function openSettings() {
     if (document.getElementById("cfgAtrModeMlTopPct")) document.getElementById("cfgAtrModeMlTopPct").value = currentConfig.atr_ml_top_pct !== undefined ? currentConfig.atr_ml_top_pct : 30.0;
     if (typeof switchAtrModeCoinSource === "function") switchAtrModeCoinSource(atrCm);
 
-    // Sync dedicated ATR-Scalp Dual-ML + Heatmap form fields
+    // Sync dedicated ATR-Scalp Dual-ML + Heatmap form fields (Kartu 6 original defaults)
     const isScalpSaved = (botMode === "atr_scalp_ml");
     const scalpCm = isScalpSaved ? (currentConfig.coin_mode || "all_coins") : "all_coins";
     const setSv = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
@@ -793,14 +812,14 @@ async function openSettings() {
     setSv("cfgScalpManualSymbols", currentConfig.symbols || "ETHUSDT, SOLUSDT, DOGEUSDT, SUIUSDT");
     setSv("cfgScalpMaxCoins", isScalpSaved ? (currentConfig.max_active_coins || 3) : 3);
     setSv("cfgScalpRescanMin", isScalpSaved && currentConfig.scanner_rescan_min !== undefined ? currentConfig.scanner_rescan_min : 10);
-    setSv("cfgScalpTp1SizePct", currentConfig.scalp_tp1_size_pct !== undefined ? currentConfig.scalp_tp1_size_pct : 50);
-    setSv("cfgScalpTp1Mult", currentConfig.scalp_tp1_mult !== undefined ? currentConfig.scalp_tp1_mult : 0.80);
-    setSv("cfgScalpSlMult", currentConfig.scalp_sl_mult !== undefined ? currentConfig.scalp_sl_mult : 1.25);
-    setSv("cfgScalpActMult", currentConfig.scalp_act_mult !== undefined ? currentConfig.scalp_act_mult : 1.30);
-    setSv("cfgScalpCbMult", currentConfig.scalp_cb_mult !== undefined ? currentConfig.scalp_cb_mult : 0.50);
-    setSv("cfgScalpMaxHold", currentConfig.scalp_max_hold_bars !== undefined ? currentConfig.scalp_max_hold_bars : 120);
-    setSv("cfgScalpMinStepBp", currentConfig.scalp_min_step_bp !== undefined ? currentConfig.scalp_min_step_bp : 35);
-    setSv("cfgScalpMaxAtrBp", currentConfig.scalp_max_atr_bp !== undefined ? currentConfig.scalp_max_atr_bp : 95);
+    setSv("cfgScalpTp1SizePct", isScalpSaved && currentConfig.scalp_tp1_size_pct !== undefined ? currentConfig.scalp_tp1_size_pct : 50);
+    setSv("cfgScalpTp1Mult", isScalpSaved && currentConfig.scalp_tp1_mult !== undefined ? currentConfig.scalp_tp1_mult : 0.80);
+    setSv("cfgScalpSlMult", isScalpSaved && currentConfig.scalp_sl_mult !== undefined ? currentConfig.scalp_sl_mult : 1.25);
+    setSv("cfgScalpActMult", isScalpSaved && currentConfig.scalp_act_mult !== undefined ? currentConfig.scalp_act_mult : 1.30);
+    setSv("cfgScalpCbMult", isScalpSaved && currentConfig.scalp_cb_mult !== undefined ? currentConfig.scalp_cb_mult : 0.50);
+    setSv("cfgScalpMaxHold", isScalpSaved && currentConfig.scalp_max_hold_bars !== undefined ? currentConfig.scalp_max_hold_bars : 120);
+    setSv("cfgScalpMinStepBp", isScalpSaved && currentConfig.scalp_min_step_bp !== undefined ? currentConfig.scalp_min_step_bp : 35);
+    setSv("cfgScalpMaxAtrBp", isScalpSaved && currentConfig.scalp_max_atr_bp !== undefined ? currentConfig.scalp_max_atr_bp : 95);
     setSv("cfgScalpMaxSpreadBp", currentConfig.scalp_max_spread_bp !== undefined ? currentConfig.scalp_max_spread_bp : 9);
     setSv("cfgScalpHmMinRank", currentConfig.scalp_hm_min_rank !== undefined ? currentConfig.scalp_hm_min_rank : 0.35);
     const chkSc = document.getElementById("chkScalpMlEnabled");
@@ -811,11 +830,48 @@ async function openSettings() {
     const chkAnti = document.getElementById("chkScalpAntiDestroyer");
     if (chkAnti) chkAnti.checked = antiOn;
     if (typeof toggleScalpAntiDestroyer === "function") toggleScalpAntiDestroyer(antiOn);
-    setSv("cfgScalpMaxStepBp", currentConfig.scalp_max_step_bp !== undefined ? currentConfig.scalp_max_step_bp : 130);
-    setSv("cfgScalpMaxLossRoiPct", currentConfig.scalp_max_loss_roi_pct !== undefined ? currentConfig.scalp_max_loss_roi_pct : 70);
-    setSv("cfgScalpMinCoinPf", currentConfig.scalp_min_coin_pf !== undefined ? currentConfig.scalp_min_coin_pf : 0.95);
+    setSv("cfgScalpMaxStepBp", isScalpSaved && currentConfig.scalp_max_step_bp !== undefined ? currentConfig.scalp_max_step_bp : 130);
+    setSv("cfgScalpMaxLossRoiPct", isScalpSaved && currentConfig.scalp_max_loss_roi_pct !== undefined ? currentConfig.scalp_max_loss_roi_pct : 70);
+    setSv("cfgScalpMinCoinPf", isScalpSaved && currentConfig.scalp_min_coin_pf !== undefined ? currentConfig.scalp_min_coin_pf : 0.95);
     setSv("cfgScalpCoinMaxDdMult", currentConfig.scalp_coin_max_dd_mult !== undefined ? currentConfig.scalp_coin_max_dd_mult : 2.0);
     if (typeof switchScalpCoinSource === "function") switchScalpCoinSource(scalpCm);
+
+    // Sync dedicated Quant ML + DL (Kartu 7: q2_* isolated fields)
+    const q2Pre = (currentConfig.q2_preset || "q2_5m_ew").toLowerCase();
+    setSv("cfgQ2Preset", q2Pre);
+    setSv("cfgQ2Interval", currentConfig.q2_interval || (q2Pre === "q2_1m_dl" ? "1m" : "5m"));
+    setSv("cfgQ2VolLen", currentConfig.q2_vol_len !== undefined ? currentConfig.q2_vol_len : 100);
+    setSv("cfgQ2VolMult", currentConfig.q2_vol_mult !== undefined ? currentConfig.q2_vol_mult : (q2Pre === "q2_1m_dl" ? 3.8 : 2.0));
+    setSv("cfgQ2ErLen", currentConfig.q2_er_len !== undefined ? currentConfig.q2_er_len : 150);
+    setSv("cfgQ2ChopBuf", currentConfig.q2_chop_buf !== undefined ? currentConfig.q2_chop_buf : (q2Pre === "q2_1m_dl" ? 0.5 : 0.0));
+    if (typeof updateQ2MlArchLabel === "function") updateQ2MlArchLabel(q2Pre === "q2_1m_dl" || !!currentConfig.q2_use_dl);
+    const q2Cm = currentConfig.q2_coin_mode || "all_coins";
+    setSv("cfgQ2ManualSymbols", currentConfig.q2_manual_symbols || "BTCUSDT,ETHUSDT,SOLUSDT,DOGEUSDT,SUIUSDT,BNBUSDT");
+    setSv("cfgQ2MaxCoins", currentConfig.q2_max_active_coins !== undefined ? currentConfig.q2_max_active_coins : 3);
+    setSv("cfgQ2RescanMin", currentConfig.q2_scanner_rescan_min !== undefined ? currentConfig.q2_scanner_rescan_min : 10);
+    setSv("cfgQ2Tp1SizePct", currentConfig.q2_tp1_size_pct !== undefined ? currentConfig.q2_tp1_size_pct : 50);
+    setSv("cfgQ2Tp1Mult", currentConfig.q2_tp1_mult !== undefined ? currentConfig.q2_tp1_mult : 1.30);
+    setSv("cfgQ2SlMult", currentConfig.q2_sl_mult !== undefined ? currentConfig.q2_sl_mult : 1.00);
+    setSv("cfgQ2ActMult", currentConfig.q2_act_mult !== undefined ? currentConfig.q2_act_mult : 1.50);
+    setSv("cfgQ2CbMult", currentConfig.q2_cb_mult !== undefined ? currentConfig.q2_cb_mult : 0.45);
+    setSv("cfgQ2MaxHold", currentConfig.q2_max_hold_bars !== undefined ? currentConfig.q2_max_hold_bars : 36);
+    setSv("cfgQ2MinStepBp", currentConfig.q2_min_step_bp !== undefined ? currentConfig.q2_min_step_bp : 50);
+    setSv("cfgQ2MaxAtrBp", currentConfig.q2_max_atr_bp !== undefined ? currentConfig.q2_max_atr_bp : 150);
+    setSv("cfgQ2MaxSpreadBp", currentConfig.q2_max_spread_bp !== undefined ? currentConfig.q2_max_spread_bp : 9);
+    setSv("cfgQ2HmMinRank", currentConfig.q2_hm_min_rank !== undefined ? currentConfig.q2_hm_min_rank : 0.35);
+    const chkQ2Ml = document.getElementById("chkQ2MlEnabled");
+    if (chkQ2Ml) chkQ2Ml.checked = currentConfig.q2_ml_enabled !== undefined ? !!currentConfig.q2_ml_enabled : true;
+    setSv("cfgQ2MlMinProb", currentConfig.q2_ml_min_prob !== undefined ? currentConfig.q2_ml_min_prob : 0.55);
+    setSv("cfgQ2MlMinRetBp", currentConfig.q2_ml_min_ret_bp !== undefined ? currentConfig.q2_ml_min_ret_bp : 2.0);
+    const q2AntiOn = currentConfig.q2_anti_destroyer !== undefined ? !!currentConfig.q2_anti_destroyer : true;
+    const chkQ2Anti = document.getElementById("chkQ2AntiDestroyer");
+    if (chkQ2Anti) chkQ2Anti.checked = q2AntiOn;
+    if (typeof toggleQ2AntiDestroyer === "function") toggleQ2AntiDestroyer(q2AntiOn);
+    setSv("cfgQ2MaxStepBp", currentConfig.q2_max_step_bp !== undefined ? currentConfig.q2_max_step_bp : 220);
+    setSv("cfgQ2MaxLossRoiPct", currentConfig.q2_max_loss_roi_pct !== undefined ? currentConfig.q2_max_loss_roi_pct : 150);
+    setSv("cfgQ2MinCoinPf", currentConfig.q2_min_coin_pf !== undefined ? currentConfig.q2_min_coin_pf : 0.0);
+    setSv("cfgQ2CoinMaxDdMult", currentConfig.q2_coin_max_dd_mult !== undefined ? currentConfig.q2_coin_max_dd_mult : 2.0);
+    if (typeof switchQ2CoinSource === "function") switchQ2CoinSource(q2Cm);
 
     switchBotMode(botMode);
 
@@ -969,10 +1025,11 @@ async function saveSettingsForm() {
   const isViewFvg = (view === "fvg_er");
   const isViewAtr = (view === "atr_wide_ml");
   const isViewScalp = (view === "atr_scalp_ml");
+  const isViewQ2 = (view === "quant_ml_v2");
   const isViewArb = (view === "arbitrage");
   const execProfile = isViewCustom ? "custom" : "global";
   const finalCoinMode = document.getElementById("cfgCoinMode") ? document.getElementById("cfgCoinMode").value : "manual";
-  const botMode = isViewFvg ? "fvg_er_quant" : (isViewAtr ? "atr_wide_ml" : (isViewScalp ? "atr_scalp_ml" : "classic_volstep"));
+  const botMode = isViewFvg ? "fvg_er_quant" : (isViewAtr ? "atr_wide_ml" : (isViewScalp ? "atr_scalp_ml" : (isViewQ2 ? "quant_ml_v2" : "classic_volstep")));
   const isFvgEr = isViewFvg;
 
   const fullTradePayload = {
@@ -984,7 +1041,7 @@ async function saveSettingsForm() {
     demo_api_secret: currentConfig.demo_api_secret || "",
     live_api_key: currentConfig.live_api_key || "",
     live_api_secret: currentConfig.live_api_secret || "",
-    trail_strategy: isFvgEr ? "fvg_er_quant" : (isViewAtr ? "atr_wide" : (isViewScalp ? "atr_scalp" : trailStrategy)),
+    trail_strategy: isFvgEr ? "fvg_er_quant" : (isViewAtr ? "atr_wide" : (isViewScalp ? "atr_scalp" : (isViewQ2 ? "quant_v2" : trailStrategy))),
     trail_mode_type: trailModeType,
     coin_mode: isFvgEr
       ? (document.getElementById("cfgFvgCoinSource")?.value || "top_gainers_losers")
@@ -1174,6 +1231,69 @@ async function saveSettingsForm() {
       return Number.isNaN(v) ? 2.0 : Math.max(0, v);
     })(),
     scalp_scan_all_coins: (document.getElementById("cfgScalpCoinMode")?.value || "all_coins") === "all_coins",
+    q2_preset: document.getElementById("cfgQ2Preset")?.value || "q2_5m_ew",
+    q2_interval: document.getElementById("cfgQ2Interval")?.value || "5m",
+    q2_vol_len: parseInt(document.getElementById("cfgQ2VolLen")?.value, 10) || 100,
+    q2_vol_mult: parseFloat(document.getElementById("cfgQ2VolMult")?.value) || 2.0,
+    q2_er_len: parseInt(document.getElementById("cfgQ2ErLen")?.value, 10) || 150,
+    q2_chop_buf: (() => {
+      const v = parseFloat(document.getElementById("cfgQ2ChopBuf")?.value);
+      return Number.isNaN(v) ? 0.0 : Math.max(0, v);
+    })(),
+    q2_use_dl: (document.getElementById("cfgQ2Preset")?.value || "q2_5m_ew") === "q2_1m_dl",
+    q2_coin_mode: document.getElementById("cfgQ2CoinMode")?.value || "all_coins",
+    q2_manual_symbols: document.getElementById("cfgQ2ManualSymbols")?.value.trim() || "BTCUSDT,ETHUSDT,SOLUSDT,DOGEUSDT,SUIUSDT,BNBUSDT",
+    q2_max_active_coins: parseInt(document.getElementById("cfgQ2MaxCoins")?.value, 10) || 3,
+    q2_scanner_rescan_min: (() => {
+      const v = parseFloat(document.getElementById("cfgQ2RescanMin")?.value);
+      return Number.isNaN(v) ? 10.0 : Math.max(0, v);
+    })(),
+    q2_tp1_size_pct: parseFloat(document.getElementById("cfgQ2Tp1SizePct")?.value) || 50.0,
+    q2_tp1_mult: parseFloat(document.getElementById("cfgQ2Tp1Mult")?.value) || 1.30,
+    q2_sl_mult: parseFloat(document.getElementById("cfgQ2SlMult")?.value) || 1.00,
+    q2_act_mult: parseFloat(document.getElementById("cfgQ2ActMult")?.value) || 1.50,
+    q2_cb_mult: parseFloat(document.getElementById("cfgQ2CbMult")?.value) || 0.45,
+    q2_max_hold_bars: (() => {
+      const v = parseInt(document.getElementById("cfgQ2MaxHold")?.value, 10);
+      return Number.isNaN(v) ? 36 : Math.max(0, v);
+    })(),
+    q2_min_step_bp: (() => {
+      const v = parseFloat(document.getElementById("cfgQ2MinStepBp")?.value);
+      return Number.isNaN(v) ? 50.0 : Math.max(0, v);
+    })(),
+    q2_max_step_bp: (() => {
+      const v = parseFloat(document.getElementById("cfgQ2MaxStepBp")?.value);
+      return Number.isNaN(v) ? 220.0 : Math.max(0, v);
+    })(),
+    q2_max_atr_bp: parseFloat(document.getElementById("cfgQ2MaxAtrBp")?.value) || 150.0,
+    q2_max_spread_bp: parseFloat(document.getElementById("cfgQ2MaxSpreadBp")?.value) || 9.0,
+    q2_hm_min_rank: (() => {
+      const v = parseFloat(document.getElementById("cfgQ2HmMinRank")?.value);
+      return Number.isNaN(v) ? 0.35 : Math.min(1.0, Math.max(0.0, v));
+    })(),
+    q2_ml_enabled: document.getElementById("chkQ2MlEnabled") ? document.getElementById("chkQ2MlEnabled").checked : true,
+    q2_ml_min_prob: (() => {
+      const v = parseFloat(document.getElementById("cfgQ2MlMinProb")?.value);
+      return Number.isNaN(v) ? 0.55 : Math.min(0.95, Math.max(0.30, v));
+    })(),
+    q2_ml_min_ret_bp: (() => {
+      const v = parseFloat(document.getElementById("cfgQ2MlMinRetBp")?.value);
+      return Number.isNaN(v) ? 2.0 : v;
+    })(),
+    q2_anti_destroyer: document.getElementById("chkQ2AntiDestroyer") ? document.getElementById("chkQ2AntiDestroyer").checked : true,
+    q2_max_loss_roi_pct: (() => {
+      const v = parseFloat(document.getElementById("cfgQ2MaxLossRoiPct")?.value);
+      return Number.isNaN(v) ? 150.0 : Math.max(0, v);
+    })(),
+    q2_min_coin_pf: (() => {
+      const v = parseFloat(document.getElementById("cfgQ2MinCoinPf")?.value);
+      return Number.isNaN(v) ? 0.0 : Math.max(0, v);
+    })(),
+    q2_coin_max_dd_mult: (() => {
+      const v = parseFloat(document.getElementById("cfgQ2CoinMaxDdMult")?.value);
+      return Number.isNaN(v) ? 2.0 : Math.max(0, v);
+    })(),
+    q2_scan_all_coins: (document.getElementById("cfgQ2CoinMode")?.value || "all_coins") === "all_coins",
     fvg_preset: document.getElementById("cfgFvgPreset")?.value || "scalp_5m",
     fvg_coin_source: document.getElementById("cfgFvgCoinSource")?.value || "top_gainers_losers",
     fvg_manual_symbols: document.getElementById("cfgFvgManualSymbols")?.value.trim() || "BTCUSDT,SOLUSDT,ETHUSDT",

@@ -143,13 +143,17 @@ pub struct StratCfg {
     pub coin_guard_scanner_mode: bool,
 }
 
+pub fn is_scalp_family(s: &str) -> bool {
+    matches!(s, "atr_scalp" | "quant_v2")
+}
+
 impl StratCfg {
     pub fn coin_guard_active(&self) -> bool {
-        self.coin_guard_enabled || (self.trail_strategy == "atr_scalp" && self.scalp_anti_destroyer)
+        self.coin_guard_enabled || (is_scalp_family(&self.trail_strategy) && self.scalp_anti_destroyer)
     }
 
     pub fn eff_coin_dd_mult(&self) -> f64 {
-        if self.trail_strategy == "atr_scalp" {
+        if is_scalp_family(&self.trail_strategy) {
             self.scalp_coin_max_dd_mult
         } else {
             self.coin_guard_max_dd_mult
@@ -540,7 +544,7 @@ pub fn trail_level(cfg: &StratCfg, leg: &Leg) -> Option<f64> {
         }
         s if is_aq_strategy(s) => leg.aq_floor_px.or(leg.aq_sl_px),
         "follow_sr" => leg.runner_sl_price,
-        "atr_wide" | "atr_scalp" => leg.runner_sl_price.or(leg.sl_price),
+        "atr_wide" | "atr_scalp" | "quant_v2" => leg.runner_sl_price.or(leg.sl_price),
         "sr_flip" | "fvg_er_quant" => None,
         "classic" => Some(leg.peak * (1.0 - (leg.side as f64) * (leg.cb_price_pct / 100.0))),
         _ => {
@@ -1597,11 +1601,12 @@ pub fn eval_trail_tick(
                     }
                 }
             }
-            "atr_wide" | "atr_scalp" => {
-                let is_scalp = cfg.trail_strategy == "atr_scalp";
+            "atr_wide" | "atr_scalp" | "quant_v2" => {
+                let is_scalp = is_scalp_family(&cfg.trail_strategy);
+                let is_q2 = cfg.trail_strategy == "quant_v2";
                 let max_hold = if is_scalp { cfg.scalp_max_hold_bars } else { cfg.atr_max_hold_bars };
                 let cb_mult = if is_scalp { cfg.scalp_cb_mult } else { cfg.atr_cb_mult };
-                let label_tag = if is_scalp { "ATR-SCALP" } else { "ATR-WIDE" };
+                let label_tag = if is_q2 { "QUANT-V2" } else if is_scalp { "ATR-SCALP" } else { "ATR-WIDE" };
                 let close_why = if is_scalp { "atr_scalp_runner" } else { "atr_wide_trail" };
 
                 if max_hold > 0

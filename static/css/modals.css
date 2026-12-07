@@ -1113,6 +1113,11 @@
   box-shadow: 1px 1px 0 var(--border-pixel-black);
 }
 
+.mode-hub-card.is-wide-card {
+  grid-column: 1 / -1;
+  min-height: 126px;
+}
+
 .mode-hub-card.is-active {
   background-color: var(--bg-surface);
   border-width: 3px;

@@ -16,8 +16,9 @@ use crate::trader_strategies::{
     calc_follow_sr_sl, calc_funding_condition, calc_net_roi, calc_roi_px, calc_tp_runner_be_px,
     calc_tp_runner_target_px, clamp_scalp_risk_sl, eval_trail_tick, fmt_price,
     format_close_reason, fvg_leg_exit_reason, get_funding_snapshot, init_atr_scalp_leg,
-    init_atr_wide_leg, init_auto_quant_leg, is_aq_strategy, quantize_f64, Leg, LogLine,
-    PendingFvgMeta, StratCfg, HEDGE_MAX_MARGIN_PCT, MIN_LEG_MARGIN_USDT, MIN_LEG_NOTIONAL_USDT,
+    init_atr_wide_leg, init_auto_quant_leg, is_aq_strategy, is_scalp_family, quantize_f64, Leg,
+    LogLine, PendingFvgMeta, StratCfg, HEDGE_MAX_MARGIN_PCT, MIN_LEG_MARGIN_USDT,
+    MIN_LEG_NOTIONAL_USDT,
 };
 use crate::volstep_engine::VolStepEngine;
 
@@ -229,7 +230,7 @@ impl SymbolTrader {
                 .await;
                 return (false, msg);
             }
-            if self.cfg.coin_guard_enabled && self.cfg.coin_guard_scanner_mode && self.cfg.trail_strategy != "atr_scalp" {
+            if self.cfg.coin_guard_enabled && self.cfg.coin_guard_scanner_mode && !is_scalp_family(&self.cfg.trail_strategy) {
                 let cur_spread = self.eng.read().await.last_spread_bp;
                 if cur_spread > 12.0 {
                     let msg = format!("Spread {:.1}bp > 12.0bp", cur_spread);
@@ -478,7 +479,7 @@ impl SymbolTrader {
             return;
         }
 
-        if !self.cfg.live_sr_cut_loss || self.cfg.trail_strategy == "atr_scalp" {
+        if !self.cfg.live_sr_cut_loss || is_scalp_family(&self.cfg.trail_strategy) {
             return;
         }
 
@@ -702,8 +703,14 @@ impl SymbolTrader {
                     return;
                 }
             } else {
-                if self.cfg.trail_strategy == "atr_wide" || self.cfg.trail_strategy == "atr_scalp" {
-                    let lbl = if self.cfg.trail_strategy == "atr_scalp" { "ATR-Scalp" } else { "ATR-Wide" };
+                if self.cfg.trail_strategy == "atr_wide" || is_scalp_family(&self.cfg.trail_strategy) {
+                    let lbl = if self.cfg.trail_strategy == "quant_v2" {
+                        "Quant V2"
+                    } else if self.cfg.trail_strategy == "atr_scalp" {
+                        "ATR-Scalp"
+                    } else {
+                        "ATR-Wide"
+                    };
                     self.push_log(
                         format!("{} step {} diabaikan ({} hold sampai TP1/SL/Trail/MaxHold)", self.sym, tag, lbl),
                         "dim",
@@ -821,7 +828,9 @@ impl SymbolTrader {
                 )
                 .await;
             }
-        } else if self.cfg.trail_strategy == "atr_scalp" {
+        } else if is_scalp_family(&self.cfg.trail_strategy) {
+            let is_q2 = self.cfg.trail_strategy == "quant_v2";
+            let mode_lbl = if is_q2 { "Quant V2" } else { "ATR-Scalp" };
             let (bars_vec, step_vv, cur_spread) = {
                 let eng = self.eng.read().await;
                 let bv: Vec<_> = eng.closed_ml_bars.iter().copied().collect();
@@ -839,8 +848,8 @@ impl SymbolTrader {
             if self.cfg.scalp_min_step_bp > 0.0 && step_bp < self.cfg.scalp_min_step_bp {
                 self.push_log(
                     format!(
-                        "🚫 {} step {} skip ATR-Scalp (Step {:.1}bp < min {:.0}bp)",
-                        self.sym, tag, step_bp, self.cfg.scalp_min_step_bp
+                        "🚫 {} step {} skip {} (Step {:.1}bp < min {:.0}bp)",
+                        self.sym, tag, mode_lbl, step_bp, self.cfg.scalp_min_step_bp
                     ),
                     "dim",
                     "info",
@@ -851,8 +860,8 @@ impl SymbolTrader {
             if self.cfg.scalp_max_spread_bp > 0.0 && cur_spread > self.cfg.scalp_max_spread_bp {
                 self.push_log(
                     format!(
-                        "🚫 {} step {} skip ATR-Scalp AntiGap (Spread {:.1}bp > max {:.1}bp)",
-                        self.sym, tag, cur_spread, self.cfg.scalp_max_spread_bp
+                        "🚫 {} step {} skip {} AntiGap (Spread {:.1}bp > max {:.1}bp)",
+                        self.sym, tag, mode_lbl, cur_spread, self.cfg.scalp_max_spread_bp
                     ),
                     "yellow",
                     "info",
@@ -861,7 +870,7 @@ impl SymbolTrader {
                 return;
             }
 
-            let (hm_rank, hm_atr14_bp, hm_pf, hm_eligible, hm_reason, oi_delta, scalp_ml_opt) = {
+            let (hm_rank, hm_atr14_bp, hm_pf, hm_eligible, hm_reason, oi_delta, scalp_ml_opt, q2_ml_opt) = {
                 let c = self.ctx.read().await;
                 let hm_r = c.heatmap_rows.iter().find(|r| r.symbol == self.sym);
                 (
@@ -871,7 +880,8 @@ impl SymbolTrader {
                     hm_r.is_none_or(|r| r.eligible),
                     hm_r.map_or_else(String::new, |r| r.reason.clone()),
                     c.oi.get(&self.sym).map(|o| o.delta_pct),
-                    c.scalp_ml_model.clone(),
+                    if !is_q2 { c.scalp_ml_model.clone() } else { None },
+                    if is_q2 { c.quant_v2_ml_model.clone() } else { None },
                 )
             };
             if self.cfg.scalp_anti_destroyer {
@@ -903,8 +913,8 @@ impl SymbolTrader {
             if self.cfg.scalp_max_atr_bp > 0.0 && hm_atr14_bp > self.cfg.scalp_max_atr_bp {
                 self.push_log(
                     format!(
-                        "🚫 {} step {} skip ATR-Scalp AntiGap (ATR14 {:.1}bp > max {:.0}bp)",
-                        self.sym, tag, hm_atr14_bp, self.cfg.scalp_max_atr_bp
+                        "🚫 {} step {} skip {} AntiGap (ATR14 {:.1}bp > max {:.0}bp)",
+                        self.sym, tag, mode_lbl, hm_atr14_bp, self.cfg.scalp_max_atr_bp
                     ),
                     "yellow",
                     "info",
@@ -935,7 +945,61 @@ impl SymbolTrader {
             }
 
             if self.cfg.scalp_ml_enabled {
-                if let Some(sm) = scalp_ml_opt {
+                if is_q2 {
+                    if let Some(qm) = q2_ml_opt {
+                        if let Some(sc) = qm.score_bar_list(&bars_vec, step_dir, hm_rank, oi_delta) {
+                            let pass_prob = sc.p_win >= self.cfg.scalp_ml_min_prob;
+                            let pass_mlp = !qm.use_dl_1m || sc.p_mlp >= 0.52;
+                            let pass_ret = self.cfg.scalp_ml_min_ret_bp <= -900.0 || sc.e_ret_bp >= self.cfg.scalp_ml_min_ret_bp;
+                            let ml_kind = if qm.use_dl_1m { "1m DL-ResMLP+EW" } else { "5m EW-ML" };
+                            if !pass_prob || !pass_mlp || !pass_ret {
+                                self.push_log(
+                                    format!(
+                                        "🚫 {} step {} skip {} (P={:.1}% MLP={:.1}% Log={:.1}% [min {:.0}%] | E={:+.1}bp [min {:+.1}bp] | HM={:.2})",
+                                        self.sym,
+                                        tag,
+                                        ml_kind,
+                                        sc.p_win * 100.0,
+                                        sc.p_mlp * 100.0,
+                                        sc.p_log * 100.0,
+                                        self.cfg.scalp_ml_min_prob * 100.0,
+                                        sc.e_ret_bp,
+                                        self.cfg.scalp_ml_min_ret_bp,
+                                        hm_rank
+                                    ),
+                                    "yellow",
+                                    "info",
+                                )
+                                .await;
+                                return;
+                            }
+                            self.push_log(
+                                format!(
+                                    "🧠 {} step {} LOLOS {} (P={:.1}% MLP={:.1}% | E={:+.1}bp | HM={:.2} | Step {:.0}bp | N={})",
+                                    self.sym,
+                                    tag,
+                                    ml_kind,
+                                    sc.p_win * 100.0,
+                                    sc.p_mlp * 100.0,
+                                    sc.e_ret_bp,
+                                    hm_rank,
+                                    step_bp,
+                                    qm.n_samples
+                                ),
+                                "bright_green",
+                                "info",
+                            )
+                            .await;
+                        }
+                    } else {
+                        self.push_log(
+                            format!("⚠️ {} step {}: model Quant V2 belum siap (<30 sampel), entry tetap jalan", self.sym, tag),
+                            "yellow",
+                            "info",
+                        )
+                        .await;
+                    }
+                } else if let Some(sm) = scalp_ml_opt {
                     if let Some((e_ret, p_win)) = sm.score_bar_list(&bars_vec, step_dir, hm_rank, oi_delta) {
                         let pass_prob = p_win >= self.cfg.scalp_ml_min_prob;
                         let pass_ret = self.cfg.scalp_ml_min_ret_bp <= -900.0 || e_ret >= self.cfg.scalp_ml_min_ret_bp;
@@ -1464,14 +1528,16 @@ impl SymbolTrader {
                     ml_tag, sl_str, act_str, self.cfg.atr_cb_mult, self.cfg.atr_max_hold_bars
                 );
             }
-            "atr_scalp" => {
+            "atr_scalp" | "quant_v2" => {
                 let eng = self.eng.read().await;
                 init_atr_scalp_leg(&self.cfg, &self.info, &eng, &mut leg);
                 let sl_str = fmt_price(decimals, leg.sl_price);
                 let tp1_str = fmt_price(decimals, leg.tp1_price);
                 let act_str = fmt_price(decimals, leg.act_price);
+                let tag_lbl = if self.cfg.trail_strategy == "quant_v2" { "Quant V2" } else { "ATR-Scalp" };
                 mode_hint = format!(
-                    "ATR-Scalp TP1={:.0}%@{} SL={} Act={} (Cb {:.2}x)",
+                    "{} TP1={:.0}%@{} SL={} Act={} (Cb {:.2}x)",
+                    tag_lbl,
                     self.cfg.scalp_tp1_size * 100.0,
                     tp1_str,
                     sl_str,
@@ -1536,7 +1602,7 @@ impl SymbolTrader {
                 None => q_esl,
             });
         }
-        if self.cfg.trail_strategy == "atr_scalp"
+        if is_scalp_family(&self.cfg.trail_strategy)
             && self.cfg.scalp_anti_destroyer
             && self.cfg.scalp_max_loss_roi_pct > 0.0
         {
@@ -1715,7 +1781,7 @@ impl SymbolTrader {
                 )
                 .await;
             }
-        } else if strat == "atr_scalp" {
+        } else if is_scalp_family(strat) {
             let tp1_px_opt = self.inner.read().await.legs.get(ps).and_then(|l| l.tp1_price);
             if let Some(tp1_px) = tp1_px_opt {
                 let min_not = self.info.min_notional.max(5.0);
@@ -1934,7 +2000,7 @@ impl SymbolTrader {
                                         self.cfg.tp_be_roi
                                     };
                                     calc_tp_runner_be_px(&self.cfg, leg.entry, be_v, leg.side)
-                                } else if self.cfg.trail_strategy == "atr_scalp" {
+                                } else if is_scalp_family(&self.cfg.trail_strategy) {
                                     if leg.side == 1 { leg.entry * 1.0012 } else { leg.entry * 0.9988 }
                                 } else {
                                     calc_roi_px(&self.cfg, leg.entry, self.cfg.hyb_runner_be_roi, leg.side, Some(self.cfg.taker_fee))
@@ -2080,7 +2146,7 @@ impl SymbolTrader {
         if is_aq_strategy(strat)
             || matches!(
                 strat,
-                "stepped" | "hybrid" | "tp_runner" | "follow_sr" | "sr_flip" | "fvg_er_quant" | "atr_wide" | "atr_scalp"
+                "stepped" | "hybrid" | "tp_runner" | "follow_sr" | "sr_flip" | "fvg_er_quant" | "atr_wide" | "atr_scalp" | "quant_v2"
             )
             || self.cfg.trail_exec_mode == "smart_limit"
         {

@@ -148,7 +148,10 @@ function renderDashboard(data) {
     if (hmSec) hmSec.style.display = "none";
   } else {
     renderMarketData(data.market);
-    renderHeatmapSection(data.heatmap, data.config_summary?.scalp_ml_samples, data.config_summary, false, st);
+    const hmSamples = data.config_summary?.bot_mode === "quant_ml_v2"
+      ? data.config_summary?.quant_v2_ml_samples
+      : data.config_summary?.scalp_ml_samples;
+    renderHeatmapSection(data.heatmap, hmSamples, data.config_summary, false, st);
     renderTradesTable(data.trades);
   }
 
@@ -416,9 +419,9 @@ function renderMarketData(rows, fromPaginator = false) {
               <div class="aq-sub-line">${escapeHtml(leg.aq_reason || "")}${tgtTxt ? ` | ${tgtTxt}` : ""}</div>
             </div>
           `;
-        } else if (leg.trail_active || ((leg.trail_strategy === "follow_sr" || leg.trail_strategy === "sr_flip" || leg.trail_strategy === "fvg_er_quant" || leg.trail_strategy === "atr_wide" || leg.trail_strategy === "atr_scalp") && leg.trail_level_str)) {
+        } else if (leg.trail_active || ((leg.trail_strategy === "follow_sr" || leg.trail_strategy === "sr_flip" || leg.trail_strategy === "fvg_er_quant" || leg.trail_strategy === "atr_wide" || leg.trail_strategy === "atr_scalp" || leg.trail_strategy === "quant_v2") && leg.trail_level_str)) {
           const roiHint = leg.trail_roi_hint ? ` ${leg.trail_roi_hint}` : "";
-          const trTag = leg.trail_strategy === "follow_sr" ? "SR SL ≈" : (leg.trail_strategy === "sr_flip" ? "HOLD -> EXIT " : (leg.trail_strategy === "fvg_er_quant" ? "FVG+ER " : (leg.trail_strategy === "atr_wide" ? "ATR-W ≈" : (leg.trail_strategy === "atr_scalp" ? "SCALP ≈" : "TRAIL ≈"))));
+          const trTag = leg.trail_strategy === "follow_sr" ? "SR SL ≈" : (leg.trail_strategy === "sr_flip" ? "HOLD -> EXIT " : (leg.trail_strategy === "fvg_er_quant" ? "FVG+ER " : (leg.trail_strategy === "atr_wide" ? "ATR-W ≈" : (leg.trail_strategy === "quant_v2" ? "Q2 ≈" : (leg.trail_strategy === "atr_scalp" ? "SCALP ≈" : "TRAIL ≈")))));
           exitHtml += `
             <div class="leg-row">
               <span class="tag-trail">${trTag}${leg.trail_level_str}${roiHint}</span>
@@ -580,7 +583,8 @@ function renderHeatmapSection(rows, scalpSamples, cfgSum, fromPaginator = false,
   }
   const list = Array.isArray(rows) ? rows : [];
   lastHeatmapRows = list;
-  const isScalpMode = (cfgSum?.bot_mode === "atr_scalp_ml") || (cfgSum?.trail_strategy === "atr_scalp");
+  const isQ2Mode = (cfgSum?.bot_mode === "quant_ml_v2") || (cfgSum?.trail_strategy === "quant_v2");
+  const isScalpMode = isQ2Mode || (cfgSum?.bot_mode === "atr_scalp_ml") || (cfgSum?.trail_strategy === "atr_scalp");
   if (list.length === 0 && !isScalpMode) {
     sec.style.display = "none";
     return;
@@ -590,7 +594,10 @@ function renderHeatmapSection(rows, scalpSamples, cfgSum, fromPaginator = false,
   const eligCount = list.filter(x => x.eligible).length;
   const badge = document.getElementById("heatmapMetaBadge");
   if (badge) {
-    const mlInfo = (scalpSamples && scalpSamples > 0) ? `Dual-ML ${scalpSamples} sampel` : "Dual-ML standby";
+    const mlArch = isQ2Mode
+      ? ((cfgSum?.quant_v2_use_dl || cfgSum?.q2_use_dl) ? "1m ResMLP+EW" : "5m EW-ML")
+      : "Dual-ML";
+    const mlInfo = (scalpSamples && scalpSamples > 0) ? `${mlArch} ${scalpSamples} sampel` : `${mlArch} standby`;
     const poolN = cfgSum?.all_coin_pool_len ? ` | WS ${cfgSum.all_coin_pool_len} koin` : "";
     const mutedN = cfgSum?.scalp_muted_count > 0 ? ` | Muted ${cfgSum.scalp_muted_count}` : "";
     const chopTag = cfgSum?.market_chop_active ? " | CHOP BRAKE!" : "";

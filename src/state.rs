@@ -226,6 +226,9 @@ pub struct ViewSummary {
     pub scalp_min_coin_pf: f64,
     pub scalp_coin_max_dd_mult: f64,
     pub scalp_scan_all_coins: bool,
+    pub bot_mode: String,
+    pub q2_preset: String,
+    pub q2_use_dl: bool,
     pub coin_guard_enabled: bool,
     pub coin_guard_max_dd_mult: f64,
     pub coin_guard_loss_streak: usize,
@@ -296,6 +299,9 @@ impl Default for ViewSummary {
             scalp_min_coin_pf: 0.95,
             scalp_coin_max_dd_mult: 2.0,
             scalp_scan_all_coins: true,
+            bot_mode: "classic_volstep".into(),
+            q2_preset: "q2_5m_ew".into(),
+            q2_use_dl: false,
             coin_guard_enabled: false,
             coin_guard_max_dd_mult: 2.0,
             coin_guard_loss_streak: 3,
@@ -443,6 +449,7 @@ pub struct BotContext {
     pub arb_cfg: Option<PairArbCfg>,
     pub atr_ml_model: Option<crate::ml_quant::TrainedAtrMl>,
     pub scalp_ml_model: Option<crate::ml_quant::TrainedScalpMl>,
+    pub quant_v2_ml_model: Option<crate::ml_quant::TrainedQuantV2Ml>,
     pub heatmap_rows: Vec<crate::ml_quant::HeatmapRow>,
     pub all_coin_ticks: HashMap<String, AllCoinTick>,
     pub scalp_coin_pnl: HashMap<String, f64>,
@@ -487,6 +494,7 @@ impl BotContext {
             arb_cfg: None,
             atr_ml_model: None,
             scalp_ml_model: None,
+            quant_v2_ml_model: None,
             heatmap_rows: Vec::new(),
             all_coin_ticks: HashMap::new(),
             scalp_coin_pnl: HashMap::new(),
@@ -517,6 +525,7 @@ impl BotContext {
         self.arb_cfg = None;
         self.atr_ml_model = None;
         self.scalp_ml_model = None;
+        self.quant_v2_ml_model = None;
         self.heatmap_rows.clear();
         self.all_coin_ticks.clear();
         self.scalp_coin_pnl.clear();
@@ -576,18 +585,19 @@ impl BotContext {
         self.trading_env = cfg.trading_env.to_ascii_lowercase();
         self.margin_pct = cfg.margin_pct;
 
+        let is_q2 = cfg.bot_mode.trim().eq_ignore_ascii_case("quant_ml_v2");
         self.view = ViewSummary {
             app_mode: cfg.app_mode.trim().to_ascii_lowercase(),
-            interval: cfg.interval.trim().to_ascii_lowercase(),
+            interval: if is_q2 { cfg.q2_interval.trim().to_ascii_lowercase() } else { cfg.interval.trim().to_ascii_lowercase() },
             ind_type: cfg.ind_type.trim().to_ascii_lowercase(),
             line_mode: cfg.line_mode.clone(),
             vol_type: cfg.vol_type.clone(),
-            vol_len: cfg.vol_len,
-            vol_mult: cfg.vol_mult,
+            vol_len: if is_q2 { cfg.q2_vol_len } else { cfg.vol_len },
+            vol_mult: if is_q2 { cfg.q2_vol_mult } else { cfg.vol_mult },
             er_tr_len: cfg.er_tr_len,
-            er_base_mult: cfg.er_base_mult,
-            er_len: cfg.er_len,
-            er_chop_buffer: cfg.er_chop_buffer,
+            er_base_mult: if is_q2 { cfg.q2_vol_mult } else { cfg.er_base_mult },
+            er_len: if is_q2 { cfg.q2_er_len } else { cfg.er_len },
+            er_chop_buffer: if is_q2 { cfg.q2_chop_buf } else { cfg.er_chop_buffer },
             pos_mode,
             hedge,
             leverage: cfg.leverage,
@@ -620,25 +630,28 @@ impl BotContext {
             atr_max_hold_bars: cfg.atr_max_hold_bars,
             atr_ml_enabled: cfg.atr_ml_enabled,
             atr_ml_top_pct: cfg.atr_ml_top_pct,
-            scalp_tp1_size_pct: cfg.scalp_tp1_size_pct,
-            scalp_tp1_mult: cfg.scalp_tp1_mult,
-            scalp_sl_mult: cfg.scalp_sl_mult,
-            scalp_act_mult: cfg.scalp_act_mult,
-            scalp_cb_mult: cfg.scalp_cb_mult,
-            scalp_max_hold_bars: cfg.scalp_max_hold_bars,
-            scalp_min_step_bp: cfg.scalp_min_step_bp,
-            scalp_max_atr_bp: cfg.scalp_max_atr_bp,
-            scalp_max_spread_bp: cfg.scalp_max_spread_bp,
-            scalp_hm_min_rank: cfg.scalp_hm_min_rank,
-            scalp_ml_enabled: cfg.scalp_ml_enabled,
-            scalp_ml_min_prob: cfg.scalp_ml_min_prob,
-            scalp_ml_min_ret_bp: cfg.scalp_ml_min_ret_bp,
-            scalp_anti_destroyer: cfg.scalp_anti_destroyer,
-            scalp_max_step_bp: cfg.scalp_max_step_bp,
-            scalp_max_loss_roi_pct: cfg.scalp_max_loss_roi_pct,
-            scalp_min_coin_pf: cfg.scalp_min_coin_pf,
-            scalp_coin_max_dd_mult: cfg.scalp_coin_max_dd_mult,
-            scalp_scan_all_coins: cfg.scalp_scan_all_coins,
+            scalp_tp1_size_pct: if is_q2 { cfg.q2_tp1_size_pct } else { cfg.scalp_tp1_size_pct },
+            scalp_tp1_mult: if is_q2 { cfg.q2_tp1_mult } else { cfg.scalp_tp1_mult },
+            scalp_sl_mult: if is_q2 { cfg.q2_sl_mult } else { cfg.scalp_sl_mult },
+            scalp_act_mult: if is_q2 { cfg.q2_act_mult } else { cfg.scalp_act_mult },
+            scalp_cb_mult: if is_q2 { cfg.q2_cb_mult } else { cfg.scalp_cb_mult },
+            scalp_max_hold_bars: if is_q2 { cfg.q2_max_hold_bars } else { cfg.scalp_max_hold_bars },
+            scalp_min_step_bp: if is_q2 { cfg.q2_min_step_bp } else { cfg.scalp_min_step_bp },
+            scalp_max_atr_bp: if is_q2 { cfg.q2_max_atr_bp } else { cfg.scalp_max_atr_bp },
+            scalp_max_spread_bp: if is_q2 { cfg.q2_max_spread_bp } else { cfg.scalp_max_spread_bp },
+            scalp_hm_min_rank: if is_q2 { cfg.q2_hm_min_rank } else { cfg.scalp_hm_min_rank },
+            scalp_ml_enabled: if is_q2 { cfg.q2_ml_enabled } else { cfg.scalp_ml_enabled },
+            scalp_ml_min_prob: if is_q2 { cfg.q2_ml_min_prob } else { cfg.scalp_ml_min_prob },
+            scalp_ml_min_ret_bp: if is_q2 { cfg.q2_ml_min_ret_bp } else { cfg.scalp_ml_min_ret_bp },
+            scalp_anti_destroyer: if is_q2 { cfg.q2_anti_destroyer } else { cfg.scalp_anti_destroyer },
+            scalp_max_step_bp: if is_q2 { cfg.q2_max_step_bp } else { cfg.scalp_max_step_bp },
+            scalp_max_loss_roi_pct: if is_q2 { cfg.q2_max_loss_roi_pct } else { cfg.scalp_max_loss_roi_pct },
+            scalp_min_coin_pf: if is_q2 { cfg.q2_min_coin_pf } else { cfg.scalp_min_coin_pf },
+            scalp_coin_max_dd_mult: if is_q2 { cfg.q2_coin_max_dd_mult } else { cfg.scalp_coin_max_dd_mult },
+            scalp_scan_all_coins: if is_q2 { cfg.q2_scan_all_coins } else { cfg.scalp_scan_all_coins },
+            bot_mode: cfg.bot_mode.trim().to_ascii_lowercase(),
+            q2_preset: cfg.q2_preset.trim().to_ascii_lowercase(),
+            q2_use_dl: cfg.q2_use_dl,
             coin_guard_enabled: cfg.coin_guard_enabled,
             coin_guard_max_dd_mult: cfg.coin_guard_max_dd_mult,
             coin_guard_loss_streak: cfg.coin_guard_loss_streak,
@@ -763,6 +776,9 @@ impl BotContext {
         cfg_sum.insert("scalp_min_coin_pf".into(), json!(self.view.scalp_min_coin_pf));
         cfg_sum.insert("scalp_coin_max_dd_mult".into(), json!(self.view.scalp_coin_max_dd_mult));
         cfg_sum.insert("scalp_scan_all_coins".into(), json!(self.view.scalp_scan_all_coins));
+        cfg_sum.insert("bot_mode".into(), json!(self.view.bot_mode));
+        cfg_sum.insert("q2_preset".into(), json!(self.view.q2_preset));
+        cfg_sum.insert("q2_use_dl".into(), json!(self.view.q2_use_dl));
         cfg_sum.insert("coin_guard_enabled".into(), json!(self.view.coin_guard_enabled));
         cfg_sum.insert("coin_guard_max_dd_mult".into(), json!(self.view.coin_guard_max_dd_mult));
         cfg_sum.insert("coin_guard_loss_streak".into(), json!(self.view.coin_guard_loss_streak));
@@ -780,6 +796,11 @@ impl BotContext {
         if let Some(ref sm) = self.scalp_ml_model {
             cfg_sum.insert("scalp_ml_samples".into(), json!(sm.n_samples));
             cfg_sum.insert("scalp_ml_trained_at_ms".into(), json!(sm.trained_at_ms));
+        }
+        if let Some(ref qm) = self.quant_v2_ml_model {
+            cfg_sum.insert("quant_v2_ml_samples".into(), json!(qm.n_samples));
+            cfg_sum.insert("quant_v2_ml_trained_at_ms".into(), json!(qm.trained_at_ms));
+            cfg_sum.insert("quant_v2_use_dl".into(), json!(qm.use_dl_1m));
         }
 
         let arb_summary_json = json!({

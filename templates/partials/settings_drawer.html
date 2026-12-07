@@ -145,6 +145,27 @@
               <div class="mode-card-title">ATR-Scalp ML</div>
               <div class="mode-card-meta" id="hubMetaAtrScalp">Memuat...</div>
             </button>
+
+            <!-- KARTU 7: QUANT ML + DL (5m EW-ML & 1m HYBRID ATR+ER RESMLP) -->
+            <button type="button" class="mode-hub-card is-wide-card" id="modeCardQuantV2" data-mode="quant_ml_v2" onclick="inspectSettingsMode('quant_ml_v2')">
+              <span class="mode-card-badge" id="hubBadgeQuantV2" style="display: none;">AKTIF</span>
+              <div class="mode-card-icon" aria-hidden="true">
+                <svg width="40" height="40" viewBox="0 0 16 16" shape-rendering="crispEdges">
+                  <rect width="16" height="16" fill="#180834"/>
+                  <rect x="2" y="3" width="3" height="3" fill="#38bdf8"/>
+                  <rect x="2" y="10" width="3" height="3" fill="#38bdf8"/>
+                  <rect x="7" y="2" width="3" height="3" fill="#ffd15c"/>
+                  <rect x="7" y="6" width="3" height="4" fill="#ffd15c"/>
+                  <rect x="7" y="11" width="3" height="3" fill="#ffd15c"/>
+                  <rect x="12" y="6" width="3" height="4" fill="#4ade80"/>
+                  <rect x="5" y="4" width="2" height="1" fill="#a78bfa"/>
+                  <rect x="5" y="11" width="2" height="1" fill="#a78bfa"/>
+                  <rect x="10" y="7" width="2" height="2" fill="#ffffff"/>
+                </svg>
+              </div>
+              <div class="mode-card-title">Quant ML + DL</div>
+              <div class="mode-card-meta" id="hubMetaQuantV2">Memuat...</div>
+            </button>
           </div>
         </div><!-- /#settingsHubView -->
 
@@ -216,6 +237,7 @@
         {% include 'partials/settings_fvg_er.html' %}
         {% include 'partials/settings_atr_wide.html' %}
         {% include 'partials/settings_atr_scalp.html' %}
+        {% include 'partials/settings_quant_v2.html' %}
         <div id="legacyVolStepSection">
         <!-- INSTRUMEN & TIMEFRAME -->
         <div class="form-section">

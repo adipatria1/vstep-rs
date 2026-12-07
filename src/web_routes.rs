@@ -838,6 +838,28 @@ mod tests {
         assert!(!scalp_cfg.scalp_anti_destroyer);
         assert!((scalp_cfg.scalp_max_step_bp - 140.0).abs() < 1e-6);
         assert!((scalp_cfg.scalp_max_loss_roi_pct - 65.0).abs() < 1e-6);
+
+        // Verify dedicated quant_ml_v2 mode normalization (both 5m EW & 1m DL Hybrid presets) without touching scalp_* fields
+        let q2_patch = json!({
+            "bot_mode": "quant_ml_v2",
+            "q2_preset": "q2_1m_dl",
+            "q2_interval": "1m",
+            "q2_vol_len": 100,
+            "q2_vol_mult": 3.8,
+            "q2_er_len": 150,
+            "q2_chop_buf": 0.5,
+            "q2_tp1_mult": 1.20,
+            "q2_sl_mult": 0.95
+        });
+        let q2_cfg = merge_and_normalize_config(&scalp_cfg, q2_patch.as_object().unwrap()).unwrap();
+        assert_eq!(q2_cfg.bot_mode, "quant_ml_v2");
+        assert_eq!(q2_cfg.q2_preset, "q2_1m_dl");
+        assert!(q2_cfg.q2_use_dl);
+        assert_eq!(q2_cfg.ind_type, "hybrid_atr_er");
+        assert_eq!(q2_cfg.vol_type, "HybridAtrEr");
+        assert_eq!(q2_cfg.trail_strategy, "quant_v2");
+        assert!((q2_cfg.scalp_tp1_mult - 0.80).abs() < 1e-6);
+        assert!((q2_cfg.q2_tp1_mult - 1.20).abs() < 1e-6);
     }
 
     #[tokio::test]

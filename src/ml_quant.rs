@@ -36,34 +36,44 @@ pub struct RidgeModel {
 
 impl RidgeModel {
     pub fn fit(xs: &[Vec<f64>], ys: &[f64], l2: f64) -> Self {
-        let n = xs.len();
+        let weights = vec![1.0; xs.len()];
+        Self::fit_weighted(xs, ys, &weights, l2, f64::INFINITY)
+    }
+
+    /// Recency-weighted Ridge regression (with optional z-score clipping) sharing linear solver.
+    pub fn fit_weighted(xs: &[Vec<f64>], ys: &[f64], weights: &[f64], l2: f64, z_clip: f64) -> Self {
+        let n = xs.len().min(ys.len()).min(weights.len());
         let d = xs.first().map_or(N_FEAT, |r| r.len());
         let mut mu = vec![0.0; d];
         let mut sd = vec![1.0; d];
         if n == 0 || d == 0 {
             return Self { mu, sd, w: vec![0.0; d], b: 0.0 };
         }
-        let nf = n as f64;
+        let w_sum: f64 = weights[..n].iter().map(|&w| w.max(0.0)).sum::<f64>().max(1e-9);
         for j in 0..d {
-            mu[j] = xs.iter().map(|r| r[j]).sum::<f64>() / nf;
-            let var = xs.iter().map(|r| (r[j] - mu[j]).powi(2)).sum::<f64>() / nf;
+            mu[j] = (0..n).map(|i| (weights[i].max(0.0) / w_sum) * xs[i][j]).sum::<f64>();
+            let var = (0..n)
+                .map(|i| (weights[i].max(0.0) / w_sum) * (xs[i][j] - mu[j]).powi(2))
+                .sum::<f64>();
             let s = var.sqrt();
             sd[j] = if s > 1e-12 { s } else { 1.0 };
         }
-        let my = ys.iter().sum::<f64>() / nf;
+        let my: f64 = (0..n).map(|i| (weights[i].max(0.0) / w_sum) * ys[i]).sum();
 
         let mut xtx = vec![vec![0.0; d]; d];
         let mut xty = vec![0.0; d];
         for i in 0..n {
+            let wi = weights[i].max(0.0);
             let yi = ys[i] - my;
             let mut zx = vec![0.0; d];
             for j in 0..d {
-                zx[j] = (xs[i][j] - mu[j]) / sd[j];
+                let z = (xs[i][j] - mu[j]) / sd[j];
+                zx[j] = if z_clip.is_finite() { z.clamp(-z_clip, z_clip) } else { z };
             }
             for a in 0..d {
-                xty[a] += zx[a] * yi;
+                xty[a] += wi * zx[a] * yi;
                 for b in a..d {
-                    xtx[a][b] += zx[a] * zx[b];
+                    xtx[a][b] += wi * zx[a] * zx[b];
                 }
             }
         }
@@ -71,17 +81,23 @@ impl RidgeModel {
             for b in 0..a {
                 xtx[a][b] = xtx[b][a];
             }
-            xtx[a][a] += l2 * nf.max(1.0);
+            xtx[a][a] += l2 * w_sum.max(1.0);
         }
         let w = solve_linear_system(xtx, xty);
         Self { mu, sd, w, b: my }
     }
 
     pub fn predict(&self, x: &[f64]) -> f64 {
+        self.predict_clamped(x, f64::INFINITY)
+    }
+
+    pub fn predict_clamped(&self, x: &[f64], z_clip: f64) -> f64 {
         let mut out = self.b;
         for (j, ((&wj, &mj), &sj)) in self.w.iter().zip(self.mu.iter()).zip(self.sd.iter()).enumerate() {
             if let Some(&xj) = x.get(j) {
-                out += wj * ((xj - mj) / sj);
+                let z = (xj - mj) / sj;
+                let zc = if z_clip.is_finite() { z.clamp(-z_clip, z_clip) } else { z };
+                out += wj * zc;
             }
         }
         out
@@ -316,12 +332,25 @@ fn sim_atr_wide_outcome(
     Some((dir as f64) * (ex_c / entry_px - 1.0) * 10_000.0)
 }
 
+#[allow(dead_code)]
 pub fn parse_klines_to_ml_bars(
     klines: &[Value],
     line_mode: &str,
     vol_type: &str,
     length: usize,
     vol_mult: f64,
+) -> Vec<MlBar> {
+    parse_klines_to_ml_bars_with_er(klines, line_mode, vol_type, length, vol_mult, 150, 0.0)
+}
+
+pub fn parse_klines_to_ml_bars_with_er(
+    klines: &[Value],
+    line_mode: &str,
+    vol_type: &str,
+    length: usize,
+    vol_mult: f64,
+    er_len: usize,
+    chop_buffer: f64,
 ) -> Vec<MlBar> {
     if klines.is_empty() {
         return Vec::new();
@@ -341,6 +370,8 @@ pub fn parse_klines_to_ml_bars(
         }
     };
     let use_stdev = vol_type.eq_ignore_ascii_case("stdev");
+    let use_hybrid_er = vol_type.eq_ignore_ascii_case("hybrid_atr_er")
+        || vol_type.eq_ignore_ascii_case("hybridatrer");
     let _ = line_mode;
     let n = klines.len().saturating_sub(1); // skip live incomplete last bar
     let mut out = Vec::with_capacity(n);
@@ -394,6 +425,19 @@ pub fn parse_klines_to_ml_bars(
             }
         };
 
+        let adapt_mult = if use_hybrid_er && chop_buffer > 0.0 && er_len > 1 && closes.len() > er_len {
+            let cn = closes.len();
+            let net = (closes[cn - 1] - closes[cn - 1 - er_len]).abs();
+            let mut sp = 0.0;
+            for j in (cn - er_len)..cn {
+                sp += (closes[j] - closes[j - 1]).abs();
+            }
+            let er = if sp > 0.0 { (net / sp).min(1.0) } else { 0.0 };
+            vol_mult * (1.0 + chop_buffer * (1.0 - er))
+        } else {
+            vol_mult
+        };
+
         let poc = if c > 0.0 { (h + l + 2.0 * c) * 0.25 } else { c };
         out.push(MlBar {
             ts_sec: ts_ms / 1000,
@@ -403,7 +447,7 @@ pub fn parse_klines_to_ml_bars(
             c,
             v,
             tbr,
-            step_vv: raw_v * vol_mult,
+            step_vv: raw_v * adapt_mult,
             poc,
             ..Default::default()
         });
@@ -664,6 +708,71 @@ impl GbdtClassifier {
     }
 }
 
+/// Recency-weighted L2-regularized Logistic Regression for win probability calibration.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct EwLogReg {
+    pub mu: Vec<f64>,
+    pub sd: Vec<f64>,
+    pub w: Vec<f64>,
+    pub b: f64,
+}
+
+impl EwLogReg {
+    pub fn fit(xs: &[Vec<f64>], yb: &[f64], weights: &[f64], l2: f64) -> Self {
+        let n = xs.len().min(yb.len()).min(weights.len());
+        let d = xs.first().map_or(N_SCALP_FEAT, |r| r.len());
+        let mut mu = vec![0.0; d];
+        let mut sd = vec![1.0; d];
+        if n == 0 || d == 0 {
+            return Self { mu, sd, w: vec![0.0; d], b: 0.0 };
+        }
+        let w_sum: f64 = weights[..n].iter().map(|&w| w.max(0.0)).sum::<f64>().max(1e-9);
+        for j in 0..d {
+            mu[j] = (0..n).map(|i| (weights[i].max(0.0) / w_sum) * xs[i][j]).sum::<f64>();
+            let var = (0..n)
+                .map(|i| (weights[i].max(0.0) / w_sum) * (xs[i][j] - mu[j]).powi(2))
+                .sum::<f64>();
+            let s = var.sqrt();
+            sd[j] = if s > 1e-12 { s } else { 1.0 };
+        }
+        let zs: Vec<Vec<f64>> = (0..n)
+            .map(|i| (0..d).map(|j| ((xs[i][j] - mu[j]) / sd[j]).clamp(-5.0, 5.0)).collect())
+            .collect();
+        let mut w = vec![0.0; d];
+        let mut b = 0.0_f64;
+        for _ in 0..40 {
+            let (mut gw, mut gb) = (vec![0.0; d], 0.0);
+            for (i, z) in zs.iter().enumerate() {
+                let mut lin = b;
+                for j in 0..d {
+                    lin += w[j] * z[j];
+                }
+                let p = 1.0 / (1.0 + (-lin.clamp(-12.0, 12.0)).exp());
+                let diff = (p - yb[i]) * (weights[i].max(0.0) / w_sum);
+                gb += diff;
+                for j in 0..d {
+                    gw[j] += diff * z[j];
+                }
+            }
+            b -= 0.12 * gb;
+            for j in 0..d {
+                w[j] -= 0.12 * (gw[j] + l2 * w[j]);
+            }
+        }
+        Self { mu, sd, w, b }
+    }
+
+    pub fn predict_prob(&self, x: &[f64]) -> f64 {
+        let mut lin = self.b;
+        for (j, ((&wj, &mj), &sj)) in self.w.iter().zip(self.mu.iter()).zip(self.sd.iter()).enumerate() {
+            if let Some(&xj) = x.get(j) {
+                lin += wj * ((xj - mj) / sj).clamp(-5.0, 5.0);
+            }
+        }
+        1.0 / (1.0 + (-lin.clamp(-12.0, 12.0)).exp())
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct HeatmapRow {
     pub symbol: String,
@@ -720,6 +829,240 @@ pub struct HeatmapEvalCfg<'a> {
 pub struct TrainedScalpMl {
     pub ridge: RidgeModel,
     pub gbdt: GbdtClassifier,
+    pub n_samples: usize,
+    pub trained_at_ms: i64,
+    pub btc_r5_by_ts: BTreeMap<i64, f64>,
+    pub btc_r15_by_ts: BTreeMap<i64, f64>,
+    pub latest_btc_r5: f64,
+    pub latest_btc_r15: f64,
+}
+
+struct LcgRng(u64);
+impl LcgRng {
+    fn next_f64(&mut self) -> f64 {
+        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((self.0 >> 11) as f64) / ((1u64 << 53) as f64)
+    }
+    fn next_gauss(&mut self) -> f64 {
+        let u1 = self.next_f64().max(1e-12);
+        let u2 = self.next_f64();
+        (-2.0 * u1.ln()).sqrt() * (2.0 * std::f64::consts::PI * u2).cos()
+    }
+}
+
+#[inline]
+fn silu(x: f64) -> f64 {
+    x / (1.0 + (-x.clamp(-15.0, 15.0)).exp())
+}
+
+#[inline]
+fn d_silu(x: f64) -> f64 {
+    let xc = x.clamp(-15.0, 15.0);
+    let s = 1.0 / (1.0 + (-xc).exp());
+    s + xc * s * (1.0 - s)
+}
+
+#[derive(Clone, Debug)]
+pub struct ResMlpNet {
+    pub d_in: usize,
+    pub w1: Vec<f64>,
+    pub b1: Vec<f64>,
+    pub w2: Vec<f64>,
+    pub b2: Vec<f64>,
+    pub w3: Vec<f64>,
+    pub b3: [f64; 2],
+    pub w_skip: Vec<f64>,
+}
+
+impl ResMlpNet {
+    fn fit_normed(zs: &[Vec<f64>], yb: &[f64], yr: &[f64], weights: &[f64], seed: u64) -> Self {
+        let (n, d, h1, h2) = (zs.len(), zs[0].len(), 24usize, 12usize);
+        let mut rng = LcgRng(seed ^ 0xA5A5A5A5F1234567);
+        let (s1, s2, s3) = (
+            (2.0 / d as f64).sqrt() * 0.5,
+            (2.0 / h1 as f64).sqrt() * 0.5,
+            (1.0 / h2 as f64).sqrt() * 0.5,
+        );
+        let mut w1: Vec<f64> = (0..(h1 * d)).map(|_| rng.next_gauss() * s1).collect();
+        let mut b1 = vec![0.0; h1];
+        let mut w2: Vec<f64> = (0..(h2 * h1)).map(|_| rng.next_gauss() * s2).collect();
+        let mut b2 = vec![0.0; h2];
+        let mut w3: Vec<f64> = (0..(2 * h2)).map(|_| rng.next_gauss() * s3).collect();
+        let mut b3 = [0.0_f64; 2];
+        let mut w_skip = vec![0.0_f64; 2 * d];
+        let np = w1.len() + b1.len() + w2.len() + b2.len() + w3.len() + 2 + w_skip.len();
+        let (mut m, mut v) = (vec![0.0_f64; np], vec![0.0_f64; np]);
+        let (lr, wd, beta1, beta2, eps) = (0.003_f64, 0.08_f64, 0.9_f64, 0.999_f64, 1e-8_f64);
+        let mut step_t = 0i32;
+        let mut order: Vec<usize> = (0..n).collect();
+
+        for _epoch in 0..18 {
+            for i in (1..n).rev() {
+                let j = ((rng.next_f64() * ((i + 1) as f64)) as usize).min(i);
+                order.swap(i, j);
+            }
+            for chunk in order.chunks(64) {
+                let (mut gw1, mut gb1) = (vec![0.0; w1.len()], vec![0.0; h1]);
+                let (mut gw2, mut gb2) = (vec![0.0; w2.len()], vec![0.0; h2]);
+                let (mut gw3, mut gb3) = (vec![0.0; w3.len()], [0.0; 2]);
+                let mut gws = vec![0.0; w_skip.len()];
+                let mut bw = 0.0;
+                for &idx in chunk {
+                    let wt = weights[idx];
+                    bw += wt;
+                    let x = &zs[idx];
+                    let (mut z1, mut a1) = (vec![0.0; h1], vec![0.0; h1]);
+                    for u in 0..h1 {
+                        let (mut s, off) = (b1[u], u * d);
+                        for j in 0..d { s += w1[off + j] * x[j]; }
+                        z1[u] = s;
+                        a1[u] = silu(s);
+                    }
+                    let (mut z2, mut a2) = (vec![0.0; h2], vec![0.0; h2]);
+                    for u in 0..h2 {
+                        let (mut s, off) = (b2[u], u * h1);
+                        for j in 0..h1 { s += w2[off + j] * a1[j]; }
+                        z2[u] = s;
+                        a2[u] = silu(s);
+                    }
+                    let (mut o0, mut o1) = (b3[0], b3[1]);
+                    for j in 0..h2 { o0 += w3[j] * a2[j]; o1 += w3[h2 + j] * a2[j]; }
+                    for j in 0..d { o0 += w_skip[j] * x[j]; o1 += w_skip[d + j] * x[j]; }
+                    let p = 1.0 / (1.0 + (-o0.clamp(-12.0, 12.0)).exp());
+                    let y_s = if yb[idx] > 0.5 { 0.96 } else { 0.04 };
+                    let r_tgt = (yr[idx] / 50.0).clamp(-3.0, 4.0);
+                    let (d0, d1) = (wt * (p - y_s), wt * 0.30 * (o1 - r_tgt));
+                    gb3[0] += d0;
+                    gb3[1] += d1;
+                    for j in 0..d { gws[j] += d0 * x[j]; gws[d + j] += d1 * x[j]; }
+                    let mut da2 = vec![0.0; h2];
+                    for j in 0..h2 {
+                        gw3[j] += d0 * a2[j];
+                        gw3[h2 + j] += d1 * a2[j];
+                        da2[j] = d0 * w3[j] + d1 * w3[h2 + j];
+                    }
+                    let mut da1 = vec![0.0; h1];
+                    for u in 0..h2 {
+                        let dz2 = da2[u] * d_silu(z2[u]);
+                        gb2[u] += dz2;
+                        let off = u * h1;
+                        for j in 0..h1 { gw2[off + j] += dz2 * a1[j]; da1[j] += dz2 * w2[off + j]; }
+                    }
+                    for u in 0..h1 {
+                        let dz1 = da1[u] * d_silu(z1[u]);
+                        gb1[u] += dz1;
+                        let off = u * d;
+                        for j in 0..d { gw1[off + j] += dz1 * x[j]; }
+                    }
+                }
+                let inv = 1.0 / bw.max(1e-9);
+                step_t += 1;
+                let (bc1, bc2) = (1.0 - beta1.powi(step_t), 1.0 - beta2.powi(step_t));
+                let mut off_s = 0usize;
+                let mut step_p = |params: &mut [f64], grads: &[f64], dec: f64| {
+                    for k in 0..params.len() {
+                        let g = (grads[k] * inv).clamp(-2.0, 2.0);
+                        let si = off_s + k;
+                        m[si] = beta1 * m[si] + (1.0 - beta1) * g;
+                        v[si] = beta2 * v[si] + (1.0 - beta2) * g * g;
+                        params[k] -= lr * ((m[si] / bc1) / ((v[si] / bc2).sqrt() + eps) + dec * params[k]);
+                    }
+                    off_s += params.len();
+                };
+                step_p(&mut w1, &gw1, wd);
+                step_p(&mut b1, &gb1, 0.0);
+                step_p(&mut w2, &gw2, wd);
+                step_p(&mut b2, &gb2, 0.0);
+                step_p(&mut w3, &gw3, wd);
+                step_p(&mut b3, &gb3, 0.0);
+                step_p(&mut w_skip, &gws, wd * 1.5);
+            }
+        }
+        Self { d_in: d, w1, b1, w2, b2, w3, b3, w_skip }
+    }
+
+    fn predict_normed(&self, x: &[f64]) -> (f64, f64) {
+        let (d, h1, h2) = (self.d_in, 24usize, 12usize);
+        let mut a1 = vec![0.0; h1];
+        for u in 0..h1 {
+            let (mut s, off) = (self.b1[u], u * d);
+            for j in 0..d { s += self.w1[off + j] * x[j]; }
+            a1[u] = silu(s);
+        }
+        let mut a2 = vec![0.0; h2];
+        for u in 0..h2 {
+            let (mut s, off) = (self.b2[u], u * h1);
+            for j in 0..h1 { s += self.w2[off + j] * a1[j]; }
+            a2[u] = silu(s);
+        }
+        let (mut o0, mut o1) = (self.b3[0], self.b3[1]);
+        for j in 0..h2 { o0 += self.w3[j] * a2[j]; o1 += self.w3[h2 + j] * a2[j]; }
+        for j in 0..d { o0 += self.w_skip[j] * x[j]; o1 += self.w_skip[d + j] * x[j]; }
+        (1.0 / (1.0 + (-o0.clamp(-12.0, 12.0)).exp()), o1 * 50.0)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct BagResMlp {
+    pub mu: Vec<f64>,
+    pub sd: Vec<f64>,
+    pub nets: Vec<ResMlpNet>,
+}
+
+impl BagResMlp {
+    pub fn fit(xs: &[Vec<f64>], yb: &[f64], yr: &[f64], weights: &[f64], base_seed: u64) -> Self {
+        let d = xs[0].len();
+        let w_sum = weights.iter().sum::<f64>().max(1e-9);
+        let mut mu = vec![0.0; d];
+        for (i, x) in xs.iter().enumerate() {
+            for j in 0..d { mu[j] += (weights[i] / w_sum) * x[j]; }
+        }
+        let mut sd = vec![0.0; d];
+        for (i, x) in xs.iter().enumerate() {
+            for j in 0..d { sd[j] += (weights[i] / w_sum) * (x[j] - mu[j]).powi(2); }
+        }
+        for s in &mut sd { *s = s.max(1e-12).sqrt(); }
+        let zs: Vec<Vec<f64>> = xs
+            .iter()
+            .map(|x| (0..d).map(|j| ((x[j] - mu[j]) / sd[j]).clamp(-5.0, 5.0)).collect())
+            .collect();
+        let nets = (0..5u64)
+            .map(|k| ResMlpNet::fit_normed(&zs, yb, yr, weights, base_seed + k * 101))
+            .collect();
+        Self { mu, sd, nets }
+    }
+
+    pub fn predict(&self, raw_x: &[f64]) -> (f64, f64) {
+        let d = self.mu.len();
+        let x: Vec<f64> = (0..d)
+            .map(|j| ((raw_x.get(j).copied().unwrap_or(0.0) - self.mu[j]) / self.sd[j]).clamp(-5.0, 5.0))
+            .collect();
+        let (mut ps, mut rs) = (0.0, 0.0);
+        for n in &self.nets {
+            let (p, r) = n.predict_normed(&x);
+            ps += p;
+            rs += r;
+        }
+        let k = self.nets.len().max(1) as f64;
+        (ps / k, rs / k)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct QuantV2Score {
+    pub e_ret_bp: f64,
+    pub p_win: f64,
+    pub p_mlp: f64,
+    pub p_log: f64,
+}
+
+#[derive(Clone, Debug)]
+pub struct TrainedQuantV2Ml {
+    pub use_dl_1m: bool,
+    pub er_len: usize,
+    pub ridge: RidgeModel,
+    pub logreg: EwLogReg,
+    pub mlp: Option<BagResMlp>,
     pub n_samples: usize,
     pub trained_at_ms: i64,
     pub btc_r5_by_ts: BTreeMap<i64, f64>,
@@ -1246,6 +1589,89 @@ fn sim_scalp_tp1_outcome(
     Some(tp1_bps + rem * r_rem)
 }
 
+fn er_over_bars(bars: &[MlBar], i: usize, len: usize) -> f64 {
+    if i < len + 1 || len == 0 {
+        return 0.0;
+    }
+    let net = (bars[i].c - bars[i - len].c).abs();
+    let mut sp = 0.0;
+    for k in (i + 1 - len)..=i {
+        sp += (bars[k].c - bars[k - 1].c).abs();
+    }
+    if sp > 0.0 { (net / sp).min(1.0) } else { 0.0 }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn extract_48_multiscale_1m_features(
+    bars: &[MlBar],
+    i: usize,
+    side: i32,
+    hm_rank: f64,
+    btc_r5_bp: f64,
+    btc_r15_bp: f64,
+    live_oi_delta_pct: Option<f64>,
+    er_long_len: usize,
+) -> Option<Vec<f64>> {
+    if i < 365 || i >= bars.len() {
+        return None;
+    }
+    let base34 = extract_scalp_features(bars, i, side, hm_rank, btc_r5_bp, btc_r15_bp, live_oi_delta_pct)?;
+    let c = bars[i].c;
+    if c <= 0.0 {
+        return None;
+    }
+    let atr14 = atr_over_bars(bars, i, 14).max(c * 1e-5);
+    let ema105 = ema_at(bars, i, 105);
+    let ema300 = ema_at(bars, i, 300);
+    let er60 = er_over_bars(bars, i, 60);
+    let er_long = er_over_bars(bars, i, er_long_len.max(60));
+    let df = side as f64;
+    let mut f = base34.to_vec();
+    f.push((df * (c / bars[i - 150].c.max(1e-12) - 1.0) * 100.0).clamp(-15.0, 15.0));
+    f.push((df * (c / bars[i - 360].c.max(1e-12) - 1.0) * 100.0).clamp(-20.0, 20.0));
+    f.push((df * (c - ema105) / atr14 / 3.0).clamp(-8.0, 8.0));
+    f.push((df * (c - ema300) / atr14 / 5.0).clamp(-10.0, 10.0));
+    let (mut pv, mut vs) = (0.0, 0.0);
+    for b in &bars[(i - 299)..=i] {
+        pv += b.c * b.v;
+        vs += b.v;
+    }
+    let vw300 = if vs > 1e-12 { pv / vs } else { c };
+    f.push((df * (c - vw300) / atr14 / 5.0).clamp(-10.0, 10.0));
+    f.push(er60);
+    f.push(er_long);
+    for lag in 1..=4 {
+        f.push((df * (bars[i + 1 - lag].c - bars[i - lag].c) / atr14).clamp(-5.0, 5.0));
+    }
+    let tbr3: f64 = bars[(i - 2)..=i].iter().map(|b| df * (b.tbr - 0.5) * 2.0).sum::<f64>() / 3.0;
+    let d15_3: f64 = bars[(i - 2)..=i].iter().map(|b| df * b.delta_15s_ratio).sum::<f64>() / 3.0;
+    let step_bp = ((bars[i].step_vv / c) * 10_000.0).clamp(0.0, 300.0) / 100.0;
+    f.push(tbr3);
+    f.push(d15_3);
+    f.push(step_bp);
+    Some(f)
+}
+
+fn build_btc_ret_maps(btc_bars: &[MlBar]) -> (BTreeMap<i64, f64>, BTreeMap<i64, f64>, f64, f64) {
+    let mut btc_r5_by_ts = BTreeMap::new();
+    let mut btc_r15_by_ts = BTreeMap::new();
+    let mut latest_btc_r5 = 0.0;
+    let mut latest_btc_r15 = 0.0;
+    for i in 5..btc_bars.len() {
+        if btc_bars[i - 5].c > 0.0 {
+            let r5 = (btc_bars[i].c / btc_bars[i - 5].c - 1.0) * 10_000.0;
+            btc_r5_by_ts.insert(btc_bars[i].ts_sec, r5);
+            latest_btc_r5 = r5;
+        }
+        if i >= 15 && btc_bars[i - 15].c > 0.0 {
+            let r15 = (btc_bars[i].c / btc_bars[i - 15].c - 1.0) * 10_000.0;
+            btc_r15_by_ts.insert(btc_bars[i].ts_sec, r15);
+            latest_btc_r15 = r15;
+        }
+    }
+    (btc_r5_by_ts, btc_r15_by_ts, latest_btc_r5, latest_btc_r15)
+}
+
 impl TrainedScalpMl {
     #[allow(clippy::too_many_arguments)]
     pub fn score_bar_list(
@@ -1277,22 +1703,7 @@ pub fn train_scalp_ml_from_histories(
     max_hold: usize,
     now_ts_ms: i64,
 ) -> Option<TrainedScalpMl> {
-    let mut btc_r5_by_ts = BTreeMap::new();
-    let mut btc_r15_by_ts = BTreeMap::new();
-    let mut latest_btc_r5 = 0.0;
-    let mut latest_btc_r15 = 0.0;
-    for i in 5..btc_bars.len() {
-        if btc_bars[i - 5].c > 0.0 {
-            let r5 = (btc_bars[i].c / btc_bars[i - 5].c - 1.0) * 10_000.0;
-            btc_r5_by_ts.insert(btc_bars[i].ts_sec, r5);
-            latest_btc_r5 = r5;
-        }
-        if i >= 15 && btc_bars[i - 15].c > 0.0 {
-            let r15 = (btc_bars[i].c / btc_bars[i - 15].c - 1.0) * 10_000.0;
-            btc_r15_by_ts.insert(btc_bars[i].ts_sec, r15);
-            latest_btc_r15 = r15;
-        }
-    }
+    let (btc_r5_by_ts, btc_r15_by_ts, latest_btc_r5, latest_btc_r15) = build_btc_ret_maps(btc_bars);
 
     let hm_ranks = compute_cross_sectional_heatmap(coin_histories);
     let anchor_mode = !line_mode.to_ascii_lowercase().contains("without");
@@ -1337,6 +1748,13 @@ pub fn train_scalp_ml_from_histories(
         return None;
     }
 
+    if xs.len() > 1500 {
+        let keep = xs.len() - 1500;
+        xs.drain(..keep);
+        ys_ret.drain(..keep);
+        ys_win.drain(..keep);
+    }
+
     let ridge = RidgeModel::fit(&xs, &ys_ret, 0.30);
     let gbdt = GbdtClassifier::fit(&xs, &ys_win, 30, 0.08, 12);
 
@@ -1350,6 +1768,157 @@ pub fn train_scalp_ml_from_histories(
         latest_btc_r5,
         latest_btc_r15,
     })
+}
+
+impl TrainedQuantV2Ml {
+    pub fn score_bar_list(
+        &self,
+        bars: &[MlBar],
+        side: i32,
+        hm_rank: f64,
+        live_oi_delta_pct: Option<f64>,
+    ) -> Option<QuantV2Score> {
+        let idx = bars.len().checked_sub(1)?;
+        let ts = bars[idx].ts_sec;
+        let r5 = self.btc_r5_by_ts.range(..=ts).next_back().map_or(self.latest_btc_r5, |(_, &r)| r);
+        let r15 = self.btc_r15_by_ts.range(..=ts).next_back().map_or(self.latest_btc_r15, |(_, &r)| r);
+        if self.use_dl_1m {
+            let feats = extract_48_multiscale_1m_features(
+                bars, idx, side, hm_rank, r5, r15, live_oi_delta_pct, self.er_len,
+            )?;
+            let e_ret_bp = self.ridge.predict_clamped(&feats, 5.0);
+            let p_log = self.logreg.predict_prob(&feats);
+            let p_mlp = self.mlp.as_ref().map_or(p_log, |m| m.predict(&feats).0);
+            let p_win = 0.5 * p_mlp + 0.5 * p_log;
+            Some(QuantV2Score { e_ret_bp, p_win, p_mlp, p_log })
+        } else {
+            let feats = extract_scalp_features(bars, idx, side, hm_rank, r5, r15, live_oi_delta_pct)?;
+            let e_ret_bp = self.ridge.predict_clamped(&feats, 6.0);
+            let p_log = self.logreg.predict_prob(&feats);
+            Some(QuantV2Score {
+                e_ret_bp,
+                p_win: p_log,
+                p_mlp: p_log,
+                p_log,
+            })
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn train_quant_v2_from_histories(
+    coin_histories: &[Vec<MlBar>],
+    btc_bars: &[MlBar],
+    line_mode: &str,
+    use_dl_1m: bool,
+    er_len: usize,
+    tp1_size_frac: f64,
+    tp1_mult: f64,
+    sl_mult: f64,
+    act_mult: f64,
+    cb_mult: f64,
+    max_hold: usize,
+    now_ts_ms: i64,
+) -> Option<TrainedQuantV2Ml> {
+    let (btc_r5_by_ts, btc_r15_by_ts, latest_btc_r5, latest_btc_r15) = build_btc_ret_maps(btc_bars);
+    let hm_ranks = compute_cross_sectional_heatmap(coin_histories);
+    let anchor_mode = !line_mode.to_ascii_lowercase().contains("without");
+    let min_bars = if use_dl_1m { 370 } else { 200 };
+    let mut samples: Vec<(i64, Vec<f64>, f64, f64)> = Vec::new();
+
+    for (ci, bars) in coin_histories.iter().enumerate() {
+        if bars.len() < min_bars {
+            continue;
+        }
+        let mut cur_sr = bars[0].c;
+        for i in 0..bars.len() {
+            let vv = bars[i].step_vv;
+            if vv <= 0.0 {
+                continue;
+            }
+            let diff = bars[i].c - cur_sr;
+            if diff.abs() > vv {
+                let dir = if diff > 0.0 { 1 } else { -1 };
+                cur_sr = if anchor_mode { bars[i].c } else { cur_sr + (dir as f64) * vv };
+                let ts = bars[i].ts_sec;
+                let r5 = btc_r5_by_ts.range(..=ts).next_back().map_or(latest_btc_r5, |(_, &r)| r);
+                let r15 = btc_r15_by_ts.range(..=ts).next_back().map_or(latest_btc_r15, |(_, &r)| r);
+                let hm_r = hm_ranks.get(ci).and_then(|v| v.get(i)).copied().unwrap_or(0.5);
+
+                let feat_opt = if use_dl_1m {
+                    extract_48_multiscale_1m_features(bars, i, dir, hm_r, r5, r15, None, er_len)
+                } else {
+                    extract_scalp_features(bars, i, dir, hm_r, r5, r15, None).map(|a| a.to_vec())
+                };
+                if let (Some(fv), Some(y)) = (
+                    feat_opt,
+                    sim_scalp_tp1_outcome(
+                        bars, i, vv, dir, tp1_size_frac, tp1_mult, sl_mult, act_mult, cb_mult, max_hold, 12.0,
+                    ),
+                ) {
+                    samples.push((ts, fv, y, if y > 0.0 { 1.0 } else { 0.0 }));
+                }
+            }
+        }
+    }
+
+    if samples.len() < 30 {
+        return None;
+    }
+
+    samples.sort_by_key(|s| s.0);
+    let max_samp = if use_dl_1m { 2400 } else { 1500 };
+    let start = samples.len().saturating_sub(max_samp);
+    let recent = &samples[start..];
+    let ref_ts = recent.last().map_or(now_ts_ms / 1000, |s| s.0);
+
+    // 12-hour recency decay half-life (43,200s) so EW + DL models adapt rapidly to the active market regime
+    let mut xs = Vec::with_capacity(recent.len());
+    let mut ys_ret = Vec::with_capacity(recent.len());
+    let mut ys_win = Vec::with_capacity(recent.len());
+    let mut weights = Vec::with_capacity(recent.len());
+    for (ts, fv, y_r, y_w) in recent {
+        let age_sec = (ref_ts - *ts).max(0) as f64;
+        weights.push((-age_sec / 43_200.0).exp());
+        xs.push(fv.clone());
+        ys_ret.push(*y_r);
+        ys_win.push(*y_w);
+    }
+
+    if use_dl_1m {
+        let ridge = RidgeModel::fit_weighted(&xs, &ys_ret, &weights, 0.50, 5.0);
+        let logreg = EwLogReg::fit(&xs, &ys_win, &weights, 0.12);
+        let mlp = BagResMlp::fit(&xs, &ys_win, &ys_ret, &weights, (now_ts_ms as u64) ^ 0x517cc1b727220a95);
+        Some(TrainedQuantV2Ml {
+            use_dl_1m: true,
+            er_len,
+            ridge,
+            logreg,
+            mlp: Some(mlp),
+            n_samples: xs.len(),
+            trained_at_ms: now_ts_ms,
+            btc_r5_by_ts,
+            btc_r15_by_ts,
+            latest_btc_r5,
+            latest_btc_r15,
+        })
+    } else {
+        let ridge = RidgeModel::fit_weighted(&xs, &ys_ret, &weights, 0.35, 6.0);
+        let logreg = EwLogReg::fit(&xs, &ys_win, &weights, 0.08);
+        Some(TrainedQuantV2Ml {
+            use_dl_1m: false,
+            er_len,
+            ridge,
+            logreg,
+            mlp: None,
+            n_samples: xs.len(),
+            trained_at_ms: now_ts_ms,
+            btc_r5_by_ts,
+            btc_r15_by_ts,
+            latest_btc_r5,
+            latest_btc_r15,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -1515,5 +2084,23 @@ mod tests {
         let hm_off = compute_live_heatmap_rows(&items, &eval_off);
         assert!(hm_off.iter().find(|r| r.symbol == "WIDECOIN").unwrap().eligible);
         assert!(hm_off.iter().find(|r| r.symbol == "BADCOIN").unwrap().eligible);
+
+        // Verify Kartu 7 models: 5m EW (use_dl_1m=false) and 1m Hybrid ATR+ER + BagResMlp (use_dl_1m=true)
+        let qv2_5m = train_quant_v2_from_histories(
+            &histories, &btc, "Anchor", false, 150, 0.50, 1.30, 1.00, 1.50, 0.45, 36, 1_700_300_000_000,
+        ).expect("should train 5m EW QuantV2");
+        assert!(!qv2_5m.use_dl_1m);
+        assert!(qv2_5m.mlp.is_none());
+        let s5 = qv2_5m.score_bar_list(&c1, 1, 0.7, None).expect("5m score");
+        assert!(s5.e_ret_bp.is_finite() && s5.p_win > 0.0 && s5.p_win < 1.0);
+
+        let qv2_1m = train_quant_v2_from_histories(
+            &histories, &btc, "Anchor", true, 150, 0.50, 1.20, 0.95, 1.40, 0.45, 180, 1_700_300_000_000,
+        ).expect("should train 1m DL Hybrid QuantV2");
+        assert!(qv2_1m.use_dl_1m);
+        assert!(qv2_1m.mlp.is_some());
+        let s1 = qv2_1m.score_bar_list(&c1, 1, 0.7, None).expect("1m DL score");
+        assert!(s1.e_ret_bp.is_finite() && s1.p_mlp > 0.0 && s1.p_mlp < 1.0);
+        assert!((s1.p_win - 0.5 * (s1.p_mlp + s1.p_log)).abs() < 1e-9);
     }
 }

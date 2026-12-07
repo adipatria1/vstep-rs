@@ -4,13 +4,13 @@
             <div class="form-section-title">1. Preset &amp; VolStep Anchor ATR</div>
             <div class="form-group">
               <div class="label-tip-row">
-                <label for="cfgAtrScalpPreset">Pilih Preset Riset (1m Tick-Validated)</label>
-                <button type="button" class="help-tip-btn" id="tipAtrScalpPreset" data-tip="Preset utama: 1m Anchor ATR (100/2.0x) + Partial TP1 50% @ 0.80x + BE(+12bp) + Dual-ML (Ridge + GBDT P>=0.55) + Heatmap Top-65% (OOS WR 66.8%)." aria-label="Tips Preset ATR-Scalp" aria-expanded="false" aria-controls="helpTipPopover">?</button>
+                <label for="cfgAtrScalpPreset">Pilih Preset Riset</label>
+                <button type="button" class="help-tip-btn" id="tipAtrScalpPreset" data-tip="Preset utama: 1m Anchor ATR (100/2.0x) + Partial TP1 50% @ 0.80x + BE(+12bp) + Dual-ML Ridge &amp; GBDT + Heatmap Top-65%." aria-label="Tips Preset ATR-Scalp" aria-expanded="false" aria-controls="helpTipPopover">?</button>
               </div>
               <select id="cfgAtrScalpPreset" class="form-select" onchange="applyAtrScalpPreset(this.value)">
-                <option value="scalp_100_2" selected>* 1m ATR 100/2.0x Dual-ML + Heatmap (WR 66.8% | High-Freq)</option>
-                <option value="scalp_200_1">1m ATR 200/1.0x Tight Step + Selective ML (P>=0.58)</option>
-                <option value="scalp_3m_safe">3m ATR 100/2.0x Low-Fee + Dual-ML (Konservatif)</option>
+                <option value="scalp_1m_dual" selected>* 1m ATR 100/2.0x Dual-ML Heatmap (Rekomendasi)</option>
+                <option value="scalp_3m_safe">3m ATR 100/2.0x Dual-ML Heatmap (Konservatif)</option>
+                <option value="scalp_5m_wide">5m ATR 200/1.0x Dual-ML Heatmap</option>
                 <option value="custom">Custom (Manual)</option>
               </select>
             </div>
@@ -20,9 +20,8 @@
                 <label for="cfgScalpInterval">Timeframe Candle</label>
                 <select id="cfgScalpInterval" class="form-select" onchange="markAtrScalpCustom()">
                   <option value="1m" selected>1m (Scalping Utama)</option>
-                  <option value="3m">3m (Low Fee Drag)</option>
-                  <option value="5m">5m (Swing Micro)</option>
-                  <option value="15m">15m (Wide)</option>
+                  <option value="3m">3m (Intraday)</option>
+                  <option value="5m">5m (Santai)</option>
                 </select>
               </div>
               <div class="form-group">
@@ -117,14 +116,14 @@
           </div>
 
           <div class="form-section">
-            <div class="form-section-title">4. Anti-Gap, Heatmap &amp; Dual-ML Gate (34 Fitur)</div>
+            <div class="form-section-title">4. Anti-Gap, Heatmap &amp; Dual-ML (34 Fitur)</div>
             <div class="form-row">
               <div class="form-group">
                 <label for="cfgScalpMinStepBp">Min Step (bp)</label>
                 <input type="number" id="cfgScalpMinStepBp" class="form-input" step="5" min="0" max="500" value="35" onchange="markAtrScalpCustom()">
               </div>
               <div class="form-group">
-                <label for="cfgScalpMaxAtrBp">Max ATR14 (bp/m)</label>
+                <label for="cfgScalpMaxAtrBp">Max ATR14 (bp/bar)</label>
                 <input type="number" id="cfgScalpMaxAtrBp" class="form-input" step="5" min="10" max="1000" value="95" onchange="markAtrScalpCustom()">
               </div>
             </div>
@@ -145,7 +144,7 @@
               <div class="form-group">
                 <label style="display: flex; align-items: center; gap: 8px; font-size: 12px; cursor: pointer;">
                   <input type="checkbox" id="chkScalpMlEnabled" checked style="width: 15px; height: 15px; accent-color: var(--color-cyan);">
-                  <span>Dual-ML (Ridge + GBDT 34 Fitur)</span>
+                  <span>Dual-ML (Ridge + GBDT)</span>
                 </label>
               </div>
               <div class="form-group">
@@ -181,7 +180,7 @@
                     <label for="cfgScalpMaxLossRoiPct">Max Rugi / Trade (% Margin)</label>
                     <button type="button" class="help-tip-btn" data-tip="Batas maksimal rugi 1 SL terhadap margin (misal 70% = max -$0.70 per $1 margin meski leverage tinggi)." aria-label="Tips Max Rugi per Trade" aria-expanded="false" aria-controls="helpTipPopover">?</button>
                   </div>
-                  <input type="number" id="cfgScalpMaxLossRoiPct" class="form-input" step="5" min="0" max="300" value="70" onchange="markAtrScalpCustom()">
+                  <input type="number" id="cfgScalpMaxLossRoiPct" class="form-input" step="10" min="0" max="300" value="70" onchange="markAtrScalpCustom()">
                 </div>
               </div>
               <div class="form-row" style="margin-top: 8px;">

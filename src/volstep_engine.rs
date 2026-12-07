@@ -350,10 +350,55 @@ impl VolStepEngine {
         Some(var.sqrt())
     }
 
+    #[inline]
+    fn is_hybrid_atr_er_type(vol_type: &str) -> bool {
+        vol_type.eq_ignore_ascii_case("hybrid_atr_er") || vol_type.eq_ignore_ascii_case("hybridatrer")
+    }
+
     pub fn calc_true_range(high: f64, low: f64, prev_close: Option<f64>) -> f64 {
         match prev_close {
             None => high - low,
             Some(pc) => (high - low).max((high - pc).abs()).max((low - pc).abs()),
+        }
+    }
+
+    fn calc_er_closed(&self, close: f64, tr: f64) -> f64 {
+        let n = self.closed_closes.len();
+        let (net_move, sum_path) = if n > self.er_len {
+            let net = (self.closed_closes[n - 1] - self.closed_closes[n - 1 - self.er_len]).abs();
+            let mut sp = 0.0;
+            for i in 0..self.er_len {
+                sp += (self.closed_closes[n - 1 - i] - self.closed_closes[n - 2 - i]).abs();
+            }
+            (net, sp)
+        } else {
+            let pc = self.prev_closed_close.unwrap_or(close);
+            ((close - pc).abs(), tr)
+        };
+        if sum_path > 0.0 {
+            (net_move / sum_path).min(1.0)
+        } else {
+            0.0
+        }
+    }
+
+    fn calc_er_live(&self, close: f64, live_tr: f64) -> f64 {
+        let n = self.closed_closes.len();
+        let (net_move, sum_path) = if n >= self.er_len {
+            let net = (close - self.closed_closes[n - self.er_len]).abs();
+            let mut sp = (close - self.closed_closes[n - 1]).abs();
+            for i in 1..self.er_len {
+                sp += (self.closed_closes[n - i] - self.closed_closes[n - 1 - i]).abs();
+            }
+            (net, sp)
+        } else {
+            let pc = self.prev_closed_close.unwrap_or(close);
+            ((close - pc).abs(), live_tr)
+        };
+        if sum_path > 0.0 {
+            (net_move / sum_path).min(1.0)
+        } else {
+            0.0
         }
     }
 
@@ -385,24 +430,7 @@ impl VolStepEngine {
         });
 
         if self.vol_type.eq_ignore_ascii_case("er") {
-            let n = self.closed_closes.len();
-            let (net_move, sum_path) = if n > self.er_len {
-                let net = (self.closed_closes[n - 1] - self.closed_closes[n - 1 - self.er_len]).abs();
-                let mut sp = 0.0;
-                for i in 0..self.er_len {
-                    sp += (self.closed_closes[n - 1 - i] - self.closed_closes[n - 2 - i]).abs();
-                }
-                (net, sp)
-            } else {
-                let pc = self.prev_closed_close.unwrap_or(close);
-                ((close - pc).abs(), tr)
-            };
-
-            let eff_ratio = if sum_path > 0.0 {
-                (net_move / sum_path).min(1.0)
-            } else {
-                0.0
-            };
+            let eff_ratio = self.calc_er_closed(close, tr);
             self.eff_ratio = eff_ratio;
             let adapt_mult = self.base_mult * (1.0 + self.chop_buffer * (1.0 - eff_ratio));
             self.adapt_mult = adapt_mult;
@@ -412,6 +440,14 @@ impl VolStepEngine {
 
         if self.closed_bars_count < self.length {
             return None;
+        }
+
+        if Self::is_hybrid_atr_er_type(&self.vol_type) {
+            let eff_ratio = self.calc_er_closed(close, tr);
+            self.eff_ratio = eff_ratio;
+            let adapt_mult = self.vol_mult * (1.0 + self.chop_buffer * (1.0 - eff_ratio));
+            self.adapt_mult = adapt_mult;
+            return self.confirmed_rma.map(|r| r * adapt_mult);
         }
 
         let raw_vol = if self.vol_type.eq_ignore_ascii_case("stdev") {
@@ -433,31 +469,27 @@ impl VolStepEngine {
             let live_tr = Self::calc_true_range(high, low, self.prev_closed_close);
             let tr_alpha = 2.0 / ((self.tr_len as f64) + 1.0);
             let live_ema_tr = tr_alpha * live_tr + (1.0 - tr_alpha) * ema_tr;
-
-            let n = self.closed_closes.len();
-            let (net_move, sum_path) = if n >= self.er_len {
-                let net = (close - self.closed_closes[n - self.er_len]).abs();
-                let mut sp = (close - self.closed_closes[n - 1]).abs();
-                for i in 1..self.er_len {
-                    sp += (self.closed_closes[n - i] - self.closed_closes[n - 1 - i]).abs();
-                }
-                (net, sp)
-            } else {
-                let pc = self.prev_closed_close.unwrap_or(close);
-                ((close - pc).abs(), live_tr)
-            };
-
-            let eff_ratio = if sum_path > 0.0 {
-                (net_move / sum_path).min(1.0)
-            } else {
-                0.0
-            };
+            let eff_ratio = self.calc_er_live(close, live_tr);
             let adapt_mult = self.base_mult * (1.0 + self.chop_buffer * (1.0 - eff_ratio));
             return Some(live_ema_tr * adapt_mult);
         }
 
         if self.closed_bars_count + 1 < self.length {
             return None;
+        }
+
+        if Self::is_hybrid_atr_er_type(&self.vol_type) {
+            let live_tr = Self::calc_true_range(high, low, self.prev_closed_close);
+            let live_rma = if self.closed_bars_count + 1 == self.length {
+                let warm_sum: f64 = self.tr_warmup.iter().sum();
+                (warm_sum + live_tr) / (self.length as f64)
+            } else {
+                let rma = self.confirmed_rma.unwrap_or(live_tr);
+                (live_tr + ((self.length - 1) as f64) * rma) / (self.length as f64)
+            };
+            let eff_ratio = self.calc_er_live(close, live_tr);
+            let adapt_mult = self.vol_mult * (1.0 + self.chop_buffer * (1.0 - eff_ratio));
+            return Some(live_rma * adapt_mult);
         }
 
         let raw_vol = if self.vol_type.eq_ignore_ascii_case("stdev") {
@@ -1530,5 +1562,24 @@ mod tests {
         let qv2 = eng_er.get_quant_v2_signals(Some(last_c), Some(1.5));
         assert_eq!(qv2.bias_label, "BULL");
         assert_eq!(qv2.flow15.trades, 12);
+    }
+
+    #[test]
+    fn test_hybrid_atr_er_step_widens_in_chop_and_narrows_in_trend() {
+        let mut eng_trend = VolStepEngine::new("ETHUSDT", "Anchor", "HybridAtrEr", 10, 3.8, "1m", 10, 3.8, 12, 0.5);
+        let mut eng_chop = VolStepEngine::new("ETHUSDT", "Anchor", "HybridAtrEr", 10, 3.8, "1m", 10, 3.8, 12, 0.5);
+        for i in 0..30 {
+            let t0 = (i as i64) * 60_000;
+            let t1 = t0 + 59_999;
+            // Pure trend: constant +1 close per bar, TR = 1.0 => ER = 1.0 => mult = 3.8
+            let c_t = 100.0 + (i as f64);
+            eng_trend.process_closed_candle(c_t - 0.5, c_t + 0.5, c_t - 0.5, c_t, None, Some(t0), Some(t1), Some(60_000), 10_000.0);
+            // Pure chop: alternates 100 <-> 101 every bar, same TR => ER ~ 0 => mult = 3.8 * 1.5 = 5.7
+            let c_c = if i % 2 == 0 { 100.0 } else { 101.0 };
+            eng_chop.process_closed_candle(c_c, c_c + 0.5, c_c - 0.5, c_c, None, Some(t0), Some(t1), Some(60_000), 10_000.0);
+        }
+        assert!(eng_trend.eff_ratio > 0.9);
+        assert!(eng_chop.eff_ratio < 0.15);
+        assert!(eng_chop.confirmed_vol_value.unwrap() > eng_trend.confirmed_vol_value.unwrap() * 1.35);
     }
 }
