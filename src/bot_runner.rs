@@ -1424,6 +1424,16 @@ impl BotRunner {
             });
         let needs_quant_v2_ml = global_strat.trail_strategy == "quant_v2" && global_strat.scalp_ml_enabled;
 
+        let use_heatmap = is_scalp_pool_mode
+            || (use_custom_profile
+                && cfg.coin_overrides.values().any(|v| {
+                    v.as_object().is_some_and(|ov| {
+                        ov.get("custom").and_then(|b| b.as_bool()).unwrap_or(false)
+                            && ov_str(ov, "trail_strategy")
+                                .is_some_and(|t| t.eq_ignore_ascii_case("atr_scalp") || t.eq_ignore_ascii_case("quant_v2"))
+                    })
+                }));
+
         if needs_atr_ml || needs_scalp_ml || needs_quant_v2_ml {
             self.refresh_ml_models(
                 &cfg,
@@ -1439,7 +1449,9 @@ impl BotRunner {
             )
             .await;
         }
-        self.refresh_heatmap_snapshot(&global_strat, None, Some(&engines)).await;
+        if use_heatmap {
+            self.refresh_heatmap_snapshot(&global_strat, None, Some(&engines)).await;
+        }
 
         let registry: SharedMarketRegistry = Arc::new(RwLock::new(HashMap::new()));
         let mut traders: Vec<Arc<SymbolTrader>> = Vec::with_capacity(symbols.len());
@@ -1546,14 +1558,16 @@ impl BotRunner {
                 .abort_handle(),
             );
         }
-        self.refresh_heatmap_snapshot(&global_strat, Some(&registry), None).await;
-        handles.push(
-            tokio::spawn(Arc::clone(self).heatmap_refresh_worker(
-                global_strat.clone(),
-                registry.clone(),
-            ))
-            .abort_handle(),
-        );
+        if use_heatmap {
+            self.refresh_heatmap_snapshot(&global_strat, Some(&registry), None).await;
+            handles.push(
+                tokio::spawn(Arc::clone(self).heatmap_refresh_worker(
+                    global_strat.clone(),
+                    registry.clone(),
+                ))
+                .abort_handle(),
+            );
+        }
 
         if (matches!(coin_mode.as_str(), "all_coins" | "top_gainers" | "top_losers" | "top_gainers_losers")
             || (is_scalp_pool_mode && coin_mode != "manual")
@@ -2085,6 +2099,10 @@ impl BotRunner {
                 strat.scalp_act_mult,
                 strat.scalp_cb_mult,
                 strat.scalp_max_hold_bars,
+                strat.scalp_min_step_bp,
+                strat.scalp_max_step_bp,
+                strat.scalp_max_atr_bp,
+                strat.scalp_hm_min_rank,
                 now_ms(),
             ) {
                 let n_samp = trained.n_samples;

@@ -290,21 +290,11 @@ html, body {
   }
 
   .equity-panel-body {
-    padding: 10px 12px 12px;
-    gap: 8px;
-  }
-
-  .equity-stats-strip {
-    grid-template-columns: 1fr 1fr;
-    gap: 6px;
+    padding: 8px 10px 10px;
   }
 
   .equity-canvas-frame {
-    height: 164px;
-  }
-
-  .equity-point-readout {
-    font-size: 11px;
+    height: 170px;
   }
 
   .trade-tab-btn, .tab-btn {

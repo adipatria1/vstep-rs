@@ -571,7 +571,16 @@ impl BotContext {
     }
 
     pub fn record_equity_snapshot(&mut self, force: bool) {
-        let Some(eq_raw) = self.account.equity_usd.or(self.account.wallet) else {
+        let usdt_eq = self
+            .account
+            .wallet
+            .map(|w| w + self.account.upnl.unwrap_or(0.0));
+        let eq_opt = if self.view.app_mode.eq_ignore_ascii_case("arbitrage") {
+            self.account.equity_usd.or(usdt_eq)
+        } else {
+            usdt_eq.or(self.account.equity_usd)
+        };
+        let Some(eq_raw) = eq_opt else {
             return;
         };
         if !eq_raw.is_finite() || eq_raw <= 0.0 {
@@ -746,6 +755,7 @@ impl BotContext {
             "wallet_str": wallet_str,
             "available": self.account.available,
             "available_str": avail_str,
+            "equity_usd": self.account.equity_usd,
             "upnl": display_upnl,
             "upnl_str": fmt_usd(display_upnl),
             "arb_est_net_usd": 0.0,
@@ -1487,7 +1497,9 @@ mod tests {
         ctx.record_equity_snapshot(false);
         assert_eq!(ctx.equity_history.len(), 1);
 
-        // Recorded immediately when equity shifts >= $0.01
+        // Recorded immediately when wallet/uPnL (trade mode USDT equity) shifts >= $0.01
+        ctx.account.wallet = Some(203.25);
+        ctx.account.upnl = Some(1.25);
         ctx.account.equity_usd = Some(204.50);
         ctx.session.pnl = 3.25;
         ctx.record_equity_snapshot(false);
@@ -1497,5 +1509,8 @@ mod tests {
         let arr = snap["equity_history"].as_array().unwrap();
         assert_eq!(arr.len(), 2);
         assert!((arr[1]["equity"].as_f64().unwrap() - 204.50).abs() < 1e-6);
+
+        // Initial point in trade mode tracks USDT wallet + uPnL (not extra USDC collateral)
+        assert!((arr[0]["equity"].as_f64().unwrap() - 200.0).abs() < 1e-6);
     }
 }

@@ -607,7 +607,11 @@ function renderHeatmapSection(rows, scalpSamples, cfgSum, fromPaginator = false,
   lastHeatmapRows = list;
   const isQ2Mode = (cfgSum?.bot_mode === "quant_ml_v2") || (cfgSum?.trail_strategy === "quant_v2");
   const isScalpMode = isQ2Mode || (cfgSum?.bot_mode === "atr_scalp_ml") || (cfgSum?.trail_strategy === "atr_scalp");
-  if (list.length === 0 && !isScalpMode) {
+  if (!isScalpMode) {
+    lastHeatmapRows = [];
+    lastHeatmapHtmlCache = "";
+    lastHeatmapCardsCache = "";
+    currentHeatmapPage = 1;
     sec.style.display = "none";
     return;
   }
@@ -1222,12 +1226,15 @@ function renderEquityCurveSection(data) {
       session_pnl: Number(p.session_pnl || 0),
     })).filter(p => Number.isFinite(p.equity) && p.equity > 0);
 
-    // Extend rightmost point with live wallet+uPnL when bot is actively running
+    // Extend rightmost point with live wallet+uPnL (or total equity_usd in arb mode) when bot is actively running
     if (data.account && data.status === "RUNNING") {
       const w = Number(data.account.wallet);
       const u = Number(data.account.upnl || 0);
-      const liveEq = (Number.isFinite(w) && w > 0) ? Number((w + (Number.isFinite(u) ? u : 0)).toFixed(2)) : 0;
       const isArb = data.app_mode === "arbitrage";
+      const eqTot = Number(data.account.equity_usd || 0);
+      const liveEq = isArb && Number.isFinite(eqTot) && eqTot > 0
+        ? Number(eqTot.toFixed(2))
+        : ((Number.isFinite(w) && w > 0) ? Number((w + (Number.isFinite(u) ? u : 0)).toFixed(2)) : 0);
       const liveSes = isArb && data.arb_summary && typeof data.arb_summary.net_usd === "number"
         ? Number(data.arb_summary.net_usd.toFixed(2))
         : Number(Number(data.account.session_pnl || 0).toFixed(2));
@@ -1260,81 +1267,7 @@ function getEquityPointValue(pt) {
   return equityViewMode === "session_pnl" ? Number(pt.session_pnl || 0) : Number(pt.equity || 0);
 }
 
-function renderEquityStatsAndChart() {
-  const stateBox = document.getElementById("equityChartState");
-  const stateMsg = document.getElementById("equityChartStateMsg");
-  const retryBtn = document.getElementById("btnRetryEquity");
-  const badge = document.getElementById("equityDeltaBadge");
-  const sStart = document.getElementById("eqStatStart");
-  const sCurr = document.getElementById("eqStatCurrent");
-  const sPeak = document.getElementById("eqStatPeak");
-  const sDd = document.getElementById("eqStatMaxDd");
-  const readoutEl = document.getElementById("equityPointReadout");
-
-  const pts = lastEquityPoints || [];
-
-  if (equityFetchState === "loading") {
-    if (stateBox) {
-      stateBox.hidden = false;
-      stateBox.classList.remove("is-error");
-    }
-    if (stateMsg) stateMsg.textContent = "Memuat riwayat kurva ekuitas dari server...";
-    if (retryBtn) retryBtn.hidden = true;
-    if (badge) {
-      badge.textContent = "MEMUAT";
-      badge.className = "panel-badge equity-delta-badge is-flat";
-    }
-    if (sStart) sStart.textContent = "-";
-    if (sCurr) sCurr.textContent = "-";
-    if (sPeak) sPeak.textContent = "-";
-    if (sDd) sDd.textContent = "-";
-    if (readoutEl) readoutEl.textContent = "Memuat titik ekuitas real-time...";
-    drawPixelEquityCurve();
-    return;
-  }
-
-  if (equityFetchState === "error") {
-    if (stateBox) {
-      stateBox.hidden = false;
-      stateBox.classList.add("is-error");
-    }
-    if (stateMsg) stateMsg.textContent = "Gagal mengambil data status dari server. Periksa koneksi lalu klik Muat Ulang.";
-    if (retryBtn) retryBtn.hidden = false;
-    if (badge) {
-      badge.textContent = "ERROR KONEKSI";
-      badge.className = "panel-badge equity-delta-badge is-down";
-    }
-    if (readoutEl) readoutEl.textContent = "Data ekuitas tertunda karena gangguan koneksi.";
-    drawPixelEquityCurve();
-    return;
-  }
-
-  if (pts.length === 0) {
-    if (stateBox) {
-      stateBox.hidden = false;
-      stateBox.classList.remove("is-error");
-    }
-    if (stateMsg) stateMsg.textContent = "Belum ada riwayat saldo terekam. Klik 'Mulai Bot' untuk mencatat grafik ekuitas real-time.";
-    if (retryBtn) retryBtn.hidden = true;
-    if (badge) {
-      badge.textContent = "MENUNGGU DATA";
-      badge.className = "panel-badge equity-delta-badge is-flat";
-    }
-    if (sStart) sStart.textContent = "-";
-    if (sCurr) sCurr.textContent = "-";
-    if (sPeak) sPeak.textContent = "-";
-    if (sDd) sDd.textContent = "-";
-    if (readoutEl) readoutEl.textContent = "Menunggu titik saldo awal setelah bot terhubung ke Binance.";
-    drawPixelEquityCurve();
-    return;
-  }
-
-  if (stateBox) {
-    stateBox.hidden = true;
-    stateBox.classList.remove("is-error");
-  }
-  if (retryBtn) retryBtn.hidden = true;
-
+function computeEquitySummary(pts) {
   const isSes = (equityViewMode === "session_pnl");
   const startVal = isSes ? 0.0 : getEquityPointValue(pts[0]);
   const curVal = getEquityPointValue(pts[pts.length - 1]);
@@ -1353,18 +1286,68 @@ function renderEquityStatsAndChart() {
     const ddP = (ddUsd / denom) * 100.0;
     if (ddP > maxDdPct) maxDdPct = ddP;
   }
+  return { isSes, startVal, curVal, delta, pct, peak, maxDdUsd, maxDdPct };
+}
 
-  if (sStart) sStart.textContent = isSes ? "$0.00" : fmtUsdtAbs(startVal);
-  if (sCurr) {
-    sCurr.textContent = isSes ? fmtUsdtSigned(curVal) : fmtUsdtAbs(curVal);
-    sCurr.style.color = delta > 0.005 ? "var(--color-green)" : (delta < -0.005 ? "var(--color-red)" : "var(--text-primary)");
-  }
-  if (sPeak) sPeak.textContent = isSes ? fmtUsdtSigned(peak) : fmtUsdtAbs(peak);
-  if (sDd) {
-    sDd.textContent = maxDdUsd > 0.005 ? `-${fmtUsdtAbs(maxDdUsd)} (-${maxDdPct.toFixed(2)}%)` : "$0.00 (0.00%)";
-    sDd.style.color = maxDdUsd > 0.005 ? "var(--color-red)" : "var(--text-primary)";
+function renderEquityStatsAndChart() {
+  const stateBox = document.getElementById("equityChartState");
+  const stateMsg = document.getElementById("equityChartStateMsg");
+  const retryBtn = document.getElementById("btnRetryEquity");
+  const badge = document.getElementById("equityDeltaBadge");
+  const pts = lastEquityPoints || [];
+
+  if (equityFetchState === "loading") {
+    if (stateBox) {
+      stateBox.hidden = false;
+      stateBox.classList.remove("is-error");
+    }
+    if (stateMsg) stateMsg.textContent = "Memuat riwayat kurva ekuitas dari server...";
+    if (retryBtn) retryBtn.hidden = true;
+    if (badge) {
+      badge.textContent = "MEMUAT";
+      badge.className = "panel-badge equity-delta-badge is-flat";
+    }
+    drawPixelEquityCurve();
+    return;
   }
 
+  if (equityFetchState === "error") {
+    if (stateBox) {
+      stateBox.hidden = false;
+      stateBox.classList.add("is-error");
+    }
+    if (stateMsg) stateMsg.textContent = "Gagal mengambil data status dari server. Periksa koneksi lalu klik Muat Ulang.";
+    if (retryBtn) retryBtn.hidden = false;
+    if (badge) {
+      badge.textContent = "ERROR KONEKSI";
+      badge.className = "panel-badge equity-delta-badge is-down";
+    }
+    drawPixelEquityCurve();
+    return;
+  }
+
+  if (pts.length === 0) {
+    if (stateBox) {
+      stateBox.hidden = false;
+      stateBox.classList.remove("is-error");
+    }
+    if (stateMsg) stateMsg.textContent = "Belum ada riwayat saldo terekam. Klik 'Mulai Bot' untuk mencatat grafik ekuitas real-time.";
+    if (retryBtn) retryBtn.hidden = true;
+    if (badge) {
+      badge.textContent = "MENUNGGU DATA";
+      badge.className = "panel-badge equity-delta-badge is-flat";
+    }
+    drawPixelEquityCurve();
+    return;
+  }
+
+  if (stateBox) {
+    stateBox.hidden = true;
+    stateBox.classList.remove("is-error");
+  }
+  if (retryBtn) retryBtn.hidden = true;
+
+  const { delta, pct } = computeEquitySummary(pts);
   if (badge) {
     const dirLbl = delta > 0.005 ? "NAIK" : (delta < -0.005 ? "TURUN" : "DATAR");
     const cls = delta > 0.005 ? "is-up" : (delta < -0.005 ? "is-down" : "is-flat");
@@ -1373,30 +1356,7 @@ function renderEquityStatsAndChart() {
     badge.className = `panel-badge equity-delta-badge ${cls}`;
   }
 
-  updateEquityReadout();
   drawPixelEquityCurve();
-}
-
-function updateEquityReadout() {
-  const readoutEl = document.getElementById("equityPointReadout");
-  if (!readoutEl) return;
-  const pts = lastEquityPoints || [];
-  if (pts.length === 0) return;
-
-  const idx = (equitySelectedIdx !== null && equitySelectedIdx >= 0 && equitySelectedIdx < pts.length)
-    ? equitySelectedIdx
-    : (pts.length - 1);
-  const pt = pts[idx];
-  const baseVal = (equityViewMode === "session_pnl") ? 0.0 : Number(pts[0].equity || 0);
-  const val = getEquityPointValue(pt);
-  const d = val - baseVal;
-  const tag = idx === pts.length - 1 ? "Terkini" : `Titik ${idx + 1}/${pts.length}`;
-  if (pts.length === 1) {
-    readoutEl.textContent = `[${pt.time} UTC] Anchor Awal | Ekuitas: ${fmtUsdtAbs(pt.equity)} | Wallet: ${fmtUsdtAbs(pt.wallet)} - menunggu tick berikutnya.`;
-    return;
-  }
-  const modeLbl = equityViewMode === "session_pnl" ? `PnL Sesi: ${fmtUsdtSigned(pt.session_pnl)}` : `Ekuitas: ${fmtUsdtAbs(pt.equity)}`;
-  readoutEl.textContent = `[${pt.time} UTC | ${tag}] ${modeLbl} | Wallet: ${fmtUsdtAbs(pt.wallet)} | Perubahan: ${fmtUsdtSigned(d)} (Gunakan sentuh/hover atau panah kiri-kanan)`;
 }
 
 function drawPixelEquityCurve() {
@@ -1420,6 +1380,7 @@ function drawPixelEquityCurve() {
 
   const cs = getComputedStyle(document.documentElement);
   const bgCol = cs.getPropertyValue("--console-bg").trim() || "#d5a392";
+  const textCol = cs.getPropertyValue("--console-text").trim() || "#1a091e";
   const greenCol = cs.getPropertyValue("--color-green").trim() || "#044026";
   const redCol = cs.getPropertyValue("--color-red").trim() || "#6b0824";
   const mutedCol = cs.getPropertyValue("--console-muted").trim() || "#471e3f";
@@ -1434,24 +1395,24 @@ function drawPixelEquityCurve() {
 
   const px = 3; // Crisp 3px pixel block step
   const padL = 10;
-  const padR = 72;
-  const padT = 18;
-  const padB = 20;
+  const padR = 12;
+  const padT = 38; // Reserve top space for compact top-left 2-line pixel HUD
+  const padB = 18;
   const plotW = Math.max(30, w - padL - padR);
   const plotH = Math.max(30, h - padT - padB);
   const snap = (v) => Math.floor(v / px) * px;
 
-  const isSes = (equityViewMode === "session_pnl");
+  const summary = computeEquitySummary(pts);
+  const isSes = summary.isSes;
   const vals = pts.map(getEquityPointValue);
   const baseVal = isSes ? 0.0 : vals[0];
   let minV = Math.min(baseVal, ...vals);
   let maxV = Math.max(baseVal, ...vals);
   if (Math.abs(maxV - minV) < 0.02) {
-    const padRange = Math.max(1.0, Math.abs(baseVal) * 0.005);
-    minV -= padRange;
-    maxV += padRange;
+    minV -= 1.0;
+    maxV += 1.0;
   } else {
-    const spanPad = (maxV - minV) * 0.14;
+    const spanPad = (maxV - minV) * 0.12;
     minV -= spanPad;
     maxV += spanPad;
   }
@@ -1465,18 +1426,14 @@ function drawPixelEquityCurve() {
     return snap(padL + (idx / (pts.length - 1)) * plotW);
   };
 
-  // Horizontal stepped dotted reference baseline + min/max axis labels for readability
+  // Horizontal stepped dotted reference baseline + clean start/end time labels
   const baseY = yFor(baseVal);
   ctx.fillStyle = mutedCol;
   for (let gx = padL; gx <= padL + plotW; gx += px * 3) {
     ctx.fillRect(gx, baseY, px, 2);
   }
   ctx.font = "bold 10px 'Space Mono', monospace";
-  ctx.textAlign = "right";
-  ctx.textBaseline = "top";
-  ctx.fillText(isSes ? fmtUsdtSigned(maxV) : fmtUsdtAbs(maxV), w - 6, 4);
   ctx.textBaseline = "bottom";
-  ctx.fillText(isSes ? fmtUsdtSigned(minV) : fmtUsdtAbs(minV), w - 6, h - 4);
   ctx.textAlign = "left";
   ctx.fillText(pts[0].time.slice(0, 5), padL, h - 4);
   if (pts.length > 1) {
@@ -1488,7 +1445,6 @@ function drawPixelEquityCurve() {
   const isUp = lastVal >= baseVal;
   const lineCol = isUp ? greenCol : redCol;
 
-  // Pixel coordinates per point
   const coords = pts.map((_, i) => ({ x: xFor(i), y: yFor(vals[i]) }));
 
   // Subtle 8-bit dithered checkerboard fill between baseline and curve
@@ -1541,7 +1497,6 @@ function drawPixelEquityCurve() {
     drawPixelSegment(coords[i].x, coords[i].y, coords[i + 1].x, coords[i + 1].y);
   }
 
-  // Highlight start and end square pixel markers
   const drawSquareNode = (x, y, fill, border, half) => {
     ctx.fillStyle = border;
     ctx.fillRect(x - half - 1, y - half - 1, (half + 1) * 2 + 1, (half + 1) * 2 + 1);
@@ -1550,18 +1505,38 @@ function drawPixelEquityCurve() {
   };
   drawSquareNode(coords[0].x, coords[0].y, yellowCol, inkCol, 2);
 
-  const curIdx = (equitySelectedIdx !== null && equitySelectedIdx >= 0 && equitySelectedIdx < coords.length)
-    ? equitySelectedIdx
-    : (coords.length - 1);
+  const hasSel = (equitySelectedIdx !== null && equitySelectedIdx >= 0 && equitySelectedIdx < coords.length);
+  const curIdx = hasSel ? equitySelectedIdx : (coords.length - 1);
   const selCoord = coords[curIdx];
 
-  if (equitySelectedIdx !== null && coords.length > 1) {
+  if (hasSel && coords.length > 1) {
     ctx.fillStyle = mutedCol;
     for (let gy = padT; gy <= padT + plotH; gy += px * 2) {
       ctx.fillRect(selCoord.x, gy, 2, px);
     }
   }
   drawSquareNode(selCoord.x, selCoord.y, lineCol, inkCol, 3);
+
+  // Compact top-left corner stats inside the canvas (Awal, Kini, Peak, MaxDD)
+  const fStart = isSes ? "$0.00" : fmtUsdtAbs(summary.startVal);
+  const focusVal = hasSel ? getEquityPointValue(pts[curIdx]) : summary.curVal;
+  const fKini = isSes ? fmtUsdtSigned(focusVal) : fmtUsdtAbs(focusVal);
+  const fPeak = isSes ? fmtUsdtSigned(summary.peak) : fmtUsdtAbs(summary.peak);
+  const fDd = summary.maxDdPct > 0.005 ? `-${summary.maxDdPct.toFixed(2)}%` : "0.00%";
+  const line1 = hasSel
+    ? `[${pts[curIdx].time.slice(0, 5)}] ${fKini} | Awal ${fStart}`
+    : `Awal ${fStart} | Kini ${fKini}`;
+  const line2 = `Peak ${fPeak} | MaxDD ${fDd}`;
+
+  ctx.fillStyle = bgCol;
+  ctx.fillRect(padL - 4, 2, Math.max(0, w - padL - 2), 30);
+  ctx.font = "bold 10px 'Space Mono', monospace";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  ctx.fillStyle = textCol;
+  ctx.fillText(line1, padL, 5);
+  ctx.fillStyle = summary.maxDdPct > 0.005 ? redCol : mutedCol;
+  ctx.fillText(line2, padL, 19);
 }
 
 function selectEquityPointFromClientX(clientX) {
@@ -1570,14 +1545,13 @@ function selectEquityPointFromClientX(clientX) {
   if (!canvas || pts.length <= 1 || equityFetchState !== "ready") return;
   const rect = canvas.getBoundingClientRect();
   const padL = 10;
-  const padR = 72;
+  const padR = 12;
   const plotW = Math.max(30, rect.width - padL - padR);
   const rel = (clientX - rect.left - padL) / plotW;
   const clamped = Math.max(0, Math.min(1, rel));
   const idx = Math.round(clamped * (pts.length - 1));
   if (idx !== equitySelectedIdx) {
     equitySelectedIdx = idx;
-    updateEquityReadout();
     drawPixelEquityCurve();
   }
 }
@@ -1595,7 +1569,6 @@ document.addEventListener("DOMContentLoaded", () => {
     canvas.addEventListener("pointerleave", () => {
       if (equitySelectedIdx !== null) {
         equitySelectedIdx = null;
-        updateEquityReadout();
         drawPixelEquityCurve();
       }
     });
@@ -1615,14 +1588,12 @@ document.addEventListener("DOMContentLoaded", () => {
       } else if (e.key === "End" || e.key === "Escape") {
         e.preventDefault();
         equitySelectedIdx = null;
-        updateEquityReadout();
         drawPixelEquityCurve();
         return;
       } else {
         return;
       }
       equitySelectedIdx = cur;
-      updateEquityReadout();
       drawPixelEquityCurve();
     });
   }

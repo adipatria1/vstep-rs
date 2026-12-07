@@ -56,7 +56,8 @@ impl RidgeModel {
                 .map(|i| (weights[i].max(0.0) / w_sum) * (xs[i][j] - mu[j]).powi(2))
                 .sum::<f64>();
             let s = var.sqrt();
-            sd[j] = if s > 1e-12 { s } else { 1.0 };
+            // Neutralize constant columns (e.g. OI/liq during warmup) so live inputs never excite uncalibrated weights.
+            sd[j] = if s > 1e-12 { s } else { 1e12 };
         }
         let my: f64 = (0..n).map(|i| (weights[i].max(0.0) / w_sum) * ys[i]).sum();
 
@@ -438,6 +439,7 @@ pub fn parse_klines_to_ml_bars_with_er(
             vol_mult
         };
 
+        let tc = val_f(k, 8);
         let poc = if c > 0.0 { (h + l + 2.0 * c) * 0.25 } else { c };
         out.push(MlBar {
             ts_sec: ts_ms / 1000,
@@ -449,6 +451,7 @@ pub fn parse_klines_to_ml_bars_with_er(
             tbr,
             step_vv: raw_v * adapt_mult,
             poc,
+            tick_cnt: tc,
             ..Default::default()
         });
     }
@@ -733,7 +736,7 @@ impl EwLogReg {
                 .map(|i| (weights[i].max(0.0) / w_sum) * (xs[i][j] - mu[j]).powi(2))
                 .sum::<f64>();
             let s = var.sqrt();
-            sd[j] = if s > 1e-12 { s } else { 1.0 };
+            sd[j] = if s > 1e-12 { s } else { 1e12 };
         }
         let zs: Vec<Vec<f64>> = (0..n)
             .map(|i| (0..d).map(|j| ((xs[i][j] - mu[j]) / sd[j]).clamp(-5.0, 5.0)).collect())
@@ -1021,7 +1024,10 @@ impl BagResMlp {
         for (i, x) in xs.iter().enumerate() {
             for j in 0..d { sd[j] += (weights[i] / w_sum) * (x[j] - mu[j]).powi(2); }
         }
-        for s in &mut sd { *s = s.max(1e-12).sqrt(); }
+        for s in &mut sd {
+            let v = s.sqrt();
+            *s = if v > 1e-12 { v } else { 1e12 };
+        }
         let zs: Vec<Vec<f64>> = xs
             .iter()
             .map(|x| (0..d).map(|j| ((x[j] - mu[j]) / sd[j]).clamp(-5.0, 5.0)).collect())
@@ -1520,11 +1526,33 @@ fn sim_scalp_tp1_outcome(
     max_hold: usize,
     cost_rt_bp: f64,
 ) -> Option<f64> {
+    sim_scalp_tp1_outcome_split(
+        bars, bar_idx, vv, dir, tp1_size_frac, tp1_mult, sl_mult, act_mult, cb_mult, max_hold,
+        0.0, cost_rt_bp, cost_rt_bp,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn sim_scalp_tp1_outcome_split(
+    bars: &[MlBar],
+    bar_idx: usize,
+    vv: f64,
+    dir: i32,
+    tp1_size_frac: f64,
+    tp1_mult: f64,
+    sl_mult: f64,
+    act_mult: f64,
+    cb_mult: f64,
+    max_hold: usize,
+    entry_slip_bp: f64,
+    tp1_cost_bp: f64,
+    rem_cost_bp: f64,
+) -> Option<f64> {
     let mh = max_hold.max(8);
     if bar_idx + mh + 2 >= bars.len() || vv <= 0.0 || bars[bar_idx + 1].o <= 0.0 {
         return None;
     }
-    let entry = bars[bar_idx + 1].o;
+    let entry = bars[bar_idx + 1].o * (1.0 + (dir as f64) * entry_slip_bp / 10_000.0);
     let tp1_px = entry + (dir as f64) * tp1_mult * vv;
     let sl_px = if sl_mult > 0.0 {
         Some(entry - (dir as f64) * sl_mult * vv)
@@ -1563,7 +1591,7 @@ fn sim_scalp_tp1_outcome(
             let hit = if dir == 1 { b.l <= sl } else { b.h >= sl };
             if hit {
                 let fill = if dir == 1 { b.o.min(sl) } else { b.o.max(sl) };
-                let r_rem = (dir as f64) * (fill / entry - 1.0) * 10_000.0 - cost_rt_bp;
+                let r_rem = (dir as f64) * (fill / entry - 1.0) * 10_000.0 - rem_cost_bp;
                 return Some(tp1_bps + rem * r_rem);
             }
         }
@@ -1571,7 +1599,7 @@ fn sim_scalp_tp1_outcome(
             let tp_hit = if dir == 1 { b.h >= tp1_px } else { b.l <= tp1_px };
             if tp_hit {
                 let raw = (dir as f64) * (tp1_px / entry - 1.0) * 10_000.0;
-                tp1_bps = tp1_sz * (raw - cost_rt_bp);
+                tp1_bps = tp1_sz * (raw - tp1_cost_bp);
                 rem = 1.0 - tp1_sz;
                 tp1_done = true;
             }
@@ -1585,7 +1613,7 @@ fn sim_scalp_tp1_outcome(
         }
     }
     let ex = bars[end_bar].c;
-    let r_rem = (dir as f64) * (ex / entry - 1.0) * 10_000.0 - cost_rt_bp;
+    let r_rem = (dir as f64) * (ex / entry - 1.0) * 10_000.0 - rem_cost_bp;
     Some(tp1_bps + rem * r_rem)
 }
 
@@ -1818,13 +1846,18 @@ pub fn train_quant_v2_from_histories(
     act_mult: f64,
     cb_mult: f64,
     max_hold: usize,
+    min_step_bp: f64,
+    max_step_bp: f64,
+    max_atr_bp: f64,
+    min_hm_rank: f64,
     now_ts_ms: i64,
 ) -> Option<TrainedQuantV2Ml> {
     let (btc_r5_by_ts, btc_r15_by_ts, latest_btc_r5, latest_btc_r15) = build_btc_ret_maps(btc_bars);
     let hm_ranks = compute_cross_sectional_heatmap(coin_histories);
     let anchor_mode = !line_mode.to_ascii_lowercase().contains("without");
     let min_bars = if use_dl_1m { 370 } else { 200 };
-    let mut samples: Vec<(i64, Vec<f64>, f64, f64)> = Vec::new();
+    let mut filtered: Vec<(i64, Vec<f64>, f64, f64)> = Vec::new();
+    let mut fallback: Vec<(i64, Vec<f64>, f64, f64)> = Vec::new();
 
     for (ci, bars) in coin_histories.iter().enumerate() {
         if bars.len() < min_bars {
@@ -1840,10 +1873,17 @@ pub fn train_quant_v2_from_histories(
             if diff.abs() > vv {
                 let dir = if diff > 0.0 { 1 } else { -1 };
                 cur_sr = if anchor_mode { bars[i].c } else { cur_sr + (dir as f64) * vv };
+                let c = bars[i].c;
+                let step_bp = if c > 0.0 { (vv / c) * 10_000.0 } else { 0.0 };
+                let atr14_bp = if c > 0.0 { (atr_over_bars(bars, i, 14) / c) * 10_000.0 } else { 0.0 };
+                let hm_r = hm_ranks.get(ci).and_then(|v| v.get(i)).copied().unwrap_or(0.5);
+                let pass_gate = (min_step_bp <= 0.0 || step_bp >= min_step_bp)
+                    && (max_step_bp <= 0.0 || step_bp <= max_step_bp)
+                    && (max_atr_bp <= 0.0 || atr14_bp <= max_atr_bp)
+                    && (min_hm_rank <= 0.0 || hm_r >= min_hm_rank);
                 let ts = bars[i].ts_sec;
                 let r5 = btc_r5_by_ts.range(..=ts).next_back().map_or(latest_btc_r5, |(_, &r)| r);
                 let r15 = btc_r15_by_ts.range(..=ts).next_back().map_or(latest_btc_r15, |(_, &r)| r);
-                let hm_r = hm_ranks.get(ci).and_then(|v| v.get(i)).copied().unwrap_or(0.5);
 
                 let feat_opt = if use_dl_1m {
                     extract_48_multiscale_1m_features(bars, i, dir, hm_r, r5, r15, None, er_len)
@@ -1852,22 +1892,34 @@ pub fn train_quant_v2_from_histories(
                 };
                 if let (Some(fv), Some(y)) = (
                     feat_opt,
-                    sim_scalp_tp1_outcome(
-                        bars, i, vv, dir, tp1_size_frac, tp1_mult, sl_mult, act_mult, cb_mult, max_hold, 12.0,
+                    sim_scalp_tp1_outcome_split(
+                        bars, i, vv, dir, tp1_size_frac, tp1_mult, sl_mult, act_mult, cb_mult, max_hold,
+                        1.5, 7.0, 11.5,
                     ),
                 ) {
-                    samples.push((ts, fv, y, if y > 0.0 { 1.0 } else { 0.0 }));
+                    let row = (ts, fv, y, if y > 0.0 { 1.0 } else { 0.0 });
+                    if pass_gate {
+                        filtered.push(row);
+                    } else if filtered.len() < 30 {
+                        fallback.push(row);
+                    }
                 }
             }
         }
     }
 
+    let mut samples = if filtered.len() >= 30 {
+        filtered
+    } else {
+        filtered.extend(fallback);
+        filtered
+    };
     if samples.len() < 30 {
         return None;
     }
 
     samples.sort_by_key(|s| s.0);
-    let max_samp = if use_dl_1m { 2400 } else { 1500 };
+    let max_samp = 1500;
     let start = samples.len().saturating_sub(max_samp);
     let recent = &samples[start..];
     let ref_ts = recent.last().map_or(now_ts_ms / 1000, |s| s.0);
@@ -1886,8 +1938,8 @@ pub fn train_quant_v2_from_histories(
     }
 
     if use_dl_1m {
-        let ridge = RidgeModel::fit_weighted(&xs, &ys_ret, &weights, 0.50, 5.0);
-        let logreg = EwLogReg::fit(&xs, &ys_win, &weights, 0.12);
+        let ridge = RidgeModel::fit_weighted(&xs, &ys_ret, &weights, 0.35, 5.0);
+        let logreg = EwLogReg::fit(&xs, &ys_win, &weights, 0.08);
         let mlp = BagResMlp::fit(&xs, &ys_win, &ys_ret, &weights, (now_ts_ms as u64) ^ 0x517cc1b727220a95);
         Some(TrainedQuantV2Ml {
             use_dl_1m: true,
@@ -2087,20 +2139,26 @@ mod tests {
 
         // Verify Kartu 7 models: 5m EW (use_dl_1m=false) and 1m Hybrid ATR+ER + BagResMlp (use_dl_1m=true)
         let qv2_5m = train_quant_v2_from_histories(
-            &histories, &btc, "Anchor", false, 150, 0.50, 1.30, 1.00, 1.50, 0.45, 36, 1_700_300_000_000,
+            &histories, &btc, "Anchor", false, 150, 0.50, 1.30, 1.00, 1.50, 0.45, 36,
+            50.0, 220.0, 150.0, 0.35, 1_700_300_000_000,
         ).expect("should train 5m EW QuantV2");
         assert!(!qv2_5m.use_dl_1m);
         assert!(qv2_5m.mlp.is_none());
         let s5 = qv2_5m.score_bar_list(&c1, 1, 0.7, None).expect("5m score");
+        let s5_oi = qv2_5m.score_bar_list(&c1, 1, 0.7, Some(3.5)).expect("5m score oi");
         assert!(s5.e_ret_bp.is_finite() && s5.p_win > 0.0 && s5.p_win < 1.0);
+        assert!((s5.p_win - s5_oi.p_win).abs() < 1e-6 && (s5.e_ret_bp - s5_oi.e_ret_bp).abs() < 1e-5);
 
         let qv2_1m = train_quant_v2_from_histories(
-            &histories, &btc, "Anchor", true, 150, 0.50, 1.20, 0.95, 1.40, 0.45, 180, 1_700_300_000_000,
+            &histories, &btc, "Anchor", true, 150, 0.50, 1.20, 0.95, 1.40, 0.45, 180,
+            50.0, 220.0, 150.0, 0.35, 1_700_300_000_000,
         ).expect("should train 1m DL Hybrid QuantV2");
         assert!(qv2_1m.use_dl_1m);
         assert!(qv2_1m.mlp.is_some());
         let s1 = qv2_1m.score_bar_list(&c1, 1, 0.7, None).expect("1m DL score");
+        let s1_oi = qv2_1m.score_bar_list(&c1, 1, 0.7, Some(3.5)).expect("1m DL score oi");
         assert!(s1.e_ret_bp.is_finite() && s1.p_mlp > 0.0 && s1.p_mlp < 1.0);
         assert!((s1.p_win - 0.5 * (s1.p_mlp + s1.p_log)).abs() < 1e-9);
+        assert!((s1.p_mlp - s1_oi.p_mlp).abs() < 1e-6);
     }
 }

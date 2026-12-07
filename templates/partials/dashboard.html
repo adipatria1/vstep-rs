@@ -178,35 +178,12 @@
         </div>
 
         <div class="equity-panel-body">
-          <div class="equity-stats-strip" id="equityStatsStrip">
-            <div class="equity-stat-cell">
-              <span class="equity-stat-label">Titik Awal</span>
-              <span class="equity-stat-val" id="eqStatStart">-</span>
-            </div>
-            <div class="equity-stat-cell">
-              <span class="equity-stat-label">Saldo Kini</span>
-              <span class="equity-stat-val" id="eqStatCurrent">-</span>
-            </div>
-            <div class="equity-stat-cell">
-              <span class="equity-stat-label">Tertinggi (Peak)</span>
-              <span class="equity-stat-val" id="eqStatPeak">-</span>
-            </div>
-            <div class="equity-stat-cell">
-              <span class="equity-stat-label">Max Drawdown</span>
-              <span class="equity-stat-val" id="eqStatMaxDd">-</span>
-            </div>
-          </div>
-
           <div class="equity-canvas-frame">
             <canvas id="equityCurveCanvas" class="equity-canvas" tabindex="0" role="img" aria-label="Grafik garis pixelated pergerakan saldo dan ekuitas akun"></canvas>
             <div class="equity-chart-state" id="equityChartState" role="status" aria-live="polite">
               <p class="equity-state-msg" id="equityChartStateMsg">Memuat riwayat saldo dari server...</p>
               <button type="button" class="btn-page" id="btnRetryEquity" onclick="fetchStatus(true)" hidden>Muat Ulang</button>
             </div>
-          </div>
-
-          <div class="equity-point-readout" id="equityPointReadout">
-            Menunggu titik ekuitas real-time dari Binance Futures.
           </div>
         </div>
       </section>
