@@ -818,6 +818,14 @@ mod tests {
         assert_eq!(atr_cfg.vol_type, "ATR");
         assert_eq!(atr_cfg.line_mode, "Anchor");
         assert_eq!(atr_cfg.trail_strategy, "atr_wide");
+        assert!(!atr_cfg.atr_live_sr_cut_loss);
+
+        let atr_cut_patch = json!({
+            "bot_mode": "atr_wide_ml",
+            "atr_live_sr_cut_loss": true
+        });
+        let atr_cut_cfg = merge_and_normalize_config(&atr_cfg, atr_cut_patch.as_object().unwrap()).unwrap();
+        assert!(atr_cut_cfg.atr_live_sr_cut_loss);
 
         // Verify dedicated atr_scalp_ml mode normalization via merge_and_normalize_config
         let scalp_patch = json!({
@@ -883,6 +891,16 @@ mod tests {
         assert!((q1m_cfg.q1m_long_sl_mult - 2.8).abs() < 1e-6);
         assert_eq!(q1m_cfg.q1m_sl_cooldown_min, 30);
         assert!((q1m_cfg.q2_tp1_mult - 1.20).abs() < 1e-6);
+
+        let q2_custom_patch = json!({
+            "bot_mode": "quant_ml_v2",
+            "q2_preset": "custom",
+            "q2_interval": "1m",
+            "q2_use_dl": true
+        });
+        let q2_custom_cfg = merge_and_normalize_config(&q1m_cfg, q2_custom_patch.as_object().unwrap()).unwrap();
+        assert_eq!(q2_custom_cfg.q2_preset, "custom");
+        assert!(q2_custom_cfg.q2_use_dl);
     }
 
     #[tokio::test]

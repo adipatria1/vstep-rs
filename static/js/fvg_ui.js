@@ -33,21 +33,21 @@ const ATR_MODE_PRESETS_JS = {
     interval: "3m", vol_len: 200, vol_mult: 4.0, coin_mode: "top_gainers",
     max_active_coins: 3, scanner_rescan_min: 60,
     atr_sl_mult: 1.2, atr_act_mult: 1.5, atr_cb_mult: 0.6, atr_max_hold_bars: 120,
-    atr_ml_enabled: true, atr_ml_top_pct: 30,
+    atr_ml_enabled: true, atr_ml_top_pct: 30, atr_live_sr_cut_loss: false,
     desc: "Juara #1 riset: 3m Anchor ATR (200/4.0) + ML Ridge Top-30% + Hourly Top-3 Gainer (Ret/DD 4.02x @ 5 bp)."
   },
   noml_5m_daily: {
     interval: "5m", vol_len: 200, vol_mult: 4.0, coin_mode: "top_gainers",
     max_active_coins: 5, scanner_rescan_min: 1440,
     atr_sl_mult: 1.2, atr_act_mult: 1.5, atr_cb_mult: 0.6, atr_max_hold_bars: 72,
-    atr_ml_enabled: false, atr_ml_top_pct: 30,
+    atr_ml_enabled: false, atr_ml_top_pct: 30, atr_live_sr_cut_loss: false,
     desc: "Juara #2 tanpa ML: 5m Anchor ATR (200/4.0) + Daily Top-5 Gainer rotasi 24j (Ret/DD 2.62x @ 5 bp)."
   },
   ml_3m_tight: {
     interval: "3m", vol_len: 200, vol_mult: 4.0, coin_mode: "top_gainers",
     max_active_coins: 3, scanner_rescan_min: 60,
     atr_sl_mult: 1.2, atr_act_mult: 1.5, atr_cb_mult: 0.6, atr_max_hold_bars: 120,
-    atr_ml_enabled: true, atr_ml_top_pct: 15,
+    atr_ml_enabled: true, atr_ml_top_pct: 15, atr_live_sr_cut_loss: false,
     desc: "Seleksi ketat Top-15% ML pada 3m Hourly Top-3 Gainer untuk menahan biaya taker penuh."
   }
 };
@@ -86,6 +86,7 @@ function applyAtrModePreset(key) {
   if (document.getElementById("cfgAtrModeMaxHold")) document.getElementById("cfgAtrModeMaxHold").value = p.atr_max_hold_bars;
   if (document.getElementById("chkAtrModeMlEnabled")) document.getElementById("chkAtrModeMlEnabled").checked = !!p.atr_ml_enabled;
   if (document.getElementById("cfgAtrModeMlTopPct")) document.getElementById("cfgAtrModeMlTopPct").value = p.atr_ml_top_pct;
+  if (document.getElementById("chkAtrModeLiveSrCutLoss")) document.getElementById("chkAtrModeLiveSrCutLoss").checked = !!p.atr_live_sr_cut_loss;
   if (typeof setHelpTip === "function") {
     setHelpTip("tipAtrModePreset", p.desc);
   }
@@ -415,6 +416,7 @@ function switchBotMode(mode) {
   const legacyVolSec = document.getElementById("legacyVolStepSection");
   const legacyTrailWrap = document.getElementById("secLegacyTrailingWrap");
   const legacyLiveCut = document.getElementById("secLiveSrCutLoss");
+  const posModeWrap = document.getElementById("secTradePosModeWrap");
   const fvgSec = document.getElementById("fvgErQuantSection");
   const atrSec = document.getElementById("atrWideModeSection");
   const scalpSec = document.getElementById("atrScalpModeSection");
@@ -427,6 +429,9 @@ function switchBotMode(mode) {
   if (legacyVolSec) legacyVolSec.style.display = isClassic ? "" : "none";
   if (legacyTrailWrap) legacyTrailWrap.style.display = isClassic ? "" : "none";
   if (legacyLiveCut) legacyLiveCut.style.display = isClassic ? "" : "none";
+  if (posModeWrap && (typeof currentAppMode === "undefined" || currentAppMode !== "arbitrage")) {
+    posModeWrap.style.display = isQ1m ? "none" : "";
+  }
   if (fvgSec) fvgSec.style.display = isFvg ? "" : "none";
   if (atrSec) atrSec.style.display = isAtr ? "" : "none";
   if (scalpSec) scalpSec.style.display = isScalp ? "" : "none";

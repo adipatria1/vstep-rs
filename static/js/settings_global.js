@@ -820,6 +820,7 @@ async function openSettings() {
     if (document.getElementById("cfgAtrModeMaxHold")) document.getElementById("cfgAtrModeMaxHold").value = currentConfig.atr_max_hold_bars !== undefined ? currentConfig.atr_max_hold_bars : 120;
     if (document.getElementById("chkAtrModeMlEnabled")) document.getElementById("chkAtrModeMlEnabled").checked = currentConfig.atr_ml_enabled !== undefined ? !!currentConfig.atr_ml_enabled : true;
     if (document.getElementById("cfgAtrModeMlTopPct")) document.getElementById("cfgAtrModeMlTopPct").value = currentConfig.atr_ml_top_pct !== undefined ? currentConfig.atr_ml_top_pct : 30.0;
+    if (document.getElementById("chkAtrModeLiveSrCutLoss")) document.getElementById("chkAtrModeLiveSrCutLoss").checked = !!currentConfig.atr_live_sr_cut_loss;
     if (typeof switchAtrModeCoinSource === "function") switchAtrModeCoinSource(atrCm);
 
     // Sync dedicated ATR-Scalp Dual-ML + Heatmap form fields (Kartu 6 original defaults)
@@ -1212,6 +1213,7 @@ async function saveSettingsForm() {
       const v = parseFloat(el?.value);
       return Number.isNaN(v) ? 30.0 : Math.min(95, Math.max(5, v));
     })(),
+    atr_live_sr_cut_loss: document.getElementById("chkAtrModeLiveSrCutLoss") ? document.getElementById("chkAtrModeLiveSrCutLoss").checked : false,
     emergency_sl_pct: parseFloat(document.getElementById("cfgEmergencySl").value) || 0.0,
     max_session_loss_usd: (() => {
       const v = parseFloat(document.getElementById("cfgMaxSessionLossUsd")?.value);
@@ -1292,7 +1294,12 @@ async function saveSettingsForm() {
       const v = parseFloat(document.getElementById("cfgQ2ChopBuf")?.value);
       return Number.isNaN(v) ? 0.0 : Math.max(0, v);
     })(),
-    q2_use_dl: (document.getElementById("cfgQ2Preset")?.value || "q2_5m_ew") === "q2_1m_dl",
+    q2_use_dl: (() => {
+      const pre = (document.getElementById("cfgQ2Preset")?.value || "q2_5m_ew").toLowerCase();
+      if (pre === "q2_1m_dl") return true;
+      if (pre === "custom") return (document.getElementById("cfgQ2Interval")?.value || "5m").toLowerCase() === "1m";
+      return false;
+    })(),
     q2_coin_mode: document.getElementById("cfgQ2CoinMode")?.value || "all_coins",
     q2_manual_symbols: document.getElementById("cfgQ2ManualSymbols")?.value.trim() || "BTCUSDT,ETHUSDT,SOLUSDT,DOGEUSDT,SUIUSDT,BNBUSDT",
     q2_max_active_coins: parseInt(document.getElementById("cfgQ2MaxCoins")?.value, 10) || 3,

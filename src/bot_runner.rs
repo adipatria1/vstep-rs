@@ -240,7 +240,7 @@ fn build_global_strat_cfg(
         funding_avoid_entry_sec: cfg.funding_avoid_entry_min * 60,
         funding_close_sec: cfg.funding_close_sec,
         funding_settle_wait_sec: cfg.funding_settle_wait_sec,
-        live_sr_cut_loss: cfg.live_sr_cut_loss,
+        live_sr_cut_loss: if is_atr_wide_mode { cfg.atr_live_sr_cut_loss } else { cfg.live_sr_cut_loss },
         trail_exec_mode,
         trail_limit_timeout_sec: cfg.trail_limit_timeout_sec.max(0.0),
         aq_max_sl_roi: cfg.aq_max_sl_roi.clamp(10.0, 200.0) / 100.0,
@@ -930,7 +930,7 @@ impl BotRunner {
                 "global".into()
             }
         };
-        let use_custom_profile = !is_fvg_er && !is_atr_wide_mode && !is_scalp_pool_mode && exec_profile == "custom";
+        let use_custom_profile = !is_fvg_er && !is_atr_wide_mode && !is_scalp_pool_mode && !is_quantum_1m_mode && exec_profile == "custom";
 
         let mut coin_mode = if is_fvg_er {
             cfg.fvg_coin_source.trim().to_ascii_lowercase()
@@ -1186,7 +1186,7 @@ impl BotRunner {
             resolve_ind(&cfg.ind_type, &cfg.line_mode, &cfg.vol_type)
         };
 
-        let hedge = cfg.pos_mode.eq_ignore_ascii_case("hedge");
+        let hedge = !is_quantum_1m_mode && cfg.pos_mode.eq_ignore_ascii_case("hedge");
         if hedge && cfg.margin_pct > HEDGE_MAX_MARGIN_PCT * 100.0 {
             self.ctx.write().await.add_log(
                 format!(
@@ -2332,17 +2332,23 @@ impl BotRunner {
                 for sym in &new_to_add {
                     let Some(s_info) = added_infos.get(sym) else { continue; };
                     let lev = setup_symbol(&self.ctx, &client, sym, global_strat.leverage, &global_strat.leverage_mode).await;
+                    let is_q2_rescan = cfg.bot_mode.trim().eq_ignore_ascii_case("quant_ml_v2");
+                    let (r_vl, r_vm, r_bm, r_er, r_cb) = if is_q2_rescan {
+                        (cfg.q2_vol_len, cfg.q2_vol_mult, cfg.q2_vol_mult, cfg.q2_er_len, cfg.q2_chop_buf)
+                    } else {
+                        (cfg.vol_len, cfg.vol_mult, cfg.er_base_mult, cfg.er_len, cfg.er_chop_buffer)
+                    };
                     let mut eng = VolStepEngine::new(
                         sym,
                         &line_mode,
                         &vol_type,
-                        cfg.vol_len,
-                        cfg.vol_mult,
+                        r_vl,
+                        r_vm,
                         &interval,
                         cfg.er_tr_len,
-                        cfg.er_base_mult,
-                        cfg.er_len,
-                        cfg.er_chop_buffer,
+                        r_bm,
+                        r_er,
+                        r_cb,
                     );
                     if is_fvg_er {
                         eng.fvg_gap_filter = cfg.fvg_gap_filter;
@@ -2804,7 +2810,8 @@ pub(crate) fn scanner_limit_for_mode(
 
 #[cfg(test)]
 mod tests {
-    use super::scanner_limit_for_mode;
+    use super::{build_global_strat_cfg, scanner_limit_for_mode};
+    use crate::config::BotConfig;
 
     #[test]
     fn test_scanner_limit_for_mode_counts() {
@@ -2818,5 +2825,25 @@ mod tests {
         assert_eq!(scanner_limit_for_mode("top_gainers", false, true, false, 5), 5);
         assert_eq!(scanner_limit_for_mode("top_gainers", false, false, true, 8), 20);
         assert_eq!(scanner_limit_for_mode("top_gainers_losers", false, false, true, 8), 20);
+    }
+
+    #[test]
+    fn test_cross_card_isolation_atr_cut_and_q1m_single_mode() {
+        let mut cfg = BotConfig::default();
+        cfg.live_sr_cut_loss = true;
+        cfg.atr_live_sr_cut_loss = false;
+        cfg.pos_mode = "Hedge".into();
+
+        let atr_strat = build_global_strat_cfg(&cfg, false, false, true, false, false, false, "top_gainers");
+        assert!(!atr_strat.live_sr_cut_loss);
+        assert!(atr_strat.hedge);
+
+        cfg.atr_live_sr_cut_loss = true;
+        let atr_strat_on = build_global_strat_cfg(&cfg, false, false, true, false, false, false, "top_gainers");
+        assert!(atr_strat_on.live_sr_cut_loss);
+
+        let q1m_strat = build_global_strat_cfg(&cfg, false, false, false, false, false, true, "top_gainers");
+        assert!(!q1m_strat.hedge);
+        assert!(!q1m_strat.dual_mode);
     }
 }

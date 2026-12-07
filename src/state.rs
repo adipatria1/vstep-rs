@@ -216,6 +216,7 @@ pub struct ViewSummary {
     pub atr_max_hold_bars: usize,
     pub atr_ml_enabled: bool,
     pub atr_ml_top_pct: f64,
+    pub atr_live_sr_cut_loss: bool,
     pub scalp_tp1_size_pct: f64,
     pub scalp_tp1_mult: f64,
     pub scalp_sl_mult: f64,
@@ -292,6 +293,7 @@ impl Default for ViewSummary {
             atr_max_hold_bars: 120,
             atr_ml_enabled: true,
             atr_ml_top_pct: 30.0,
+            atr_live_sr_cut_loss: false,
             scalp_tp1_size_pct: 50.0,
             scalp_tp1_mult: 0.80,
             scalp_sl_mult: 1.25,
@@ -702,6 +704,7 @@ impl BotContext {
             atr_max_hold_bars: cfg.atr_max_hold_bars,
             atr_ml_enabled: cfg.atr_ml_enabled,
             atr_ml_top_pct: cfg.atr_ml_top_pct,
+            atr_live_sr_cut_loss: cfg.atr_live_sr_cut_loss,
             scalp_tp1_size_pct: if is_q2 { cfg.q2_tp1_size_pct } else { cfg.scalp_tp1_size_pct },
             scalp_tp1_mult: if is_q2 { cfg.q2_tp1_mult } else { cfg.scalp_tp1_mult },
             scalp_sl_mult: if is_q2 { cfg.q2_sl_mult } else { cfg.scalp_sl_mult },
@@ -833,6 +836,7 @@ impl BotContext {
         cfg_sum.insert("atr_max_hold_bars".into(), json!(self.view.atr_max_hold_bars));
         cfg_sum.insert("atr_ml_enabled".into(), json!(self.view.atr_ml_enabled));
         cfg_sum.insert("atr_ml_top_pct".into(), json!(self.view.atr_ml_top_pct));
+        cfg_sum.insert("atr_live_sr_cut_loss".into(), json!(self.view.atr_live_sr_cut_loss));
         cfg_sum.insert("scalp_tp1_size_pct".into(), json!(self.view.scalp_tp1_size_pct));
         cfg_sum.insert("scalp_tp1_mult".into(), json!(self.view.scalp_tp1_mult));
         cfg_sum.insert("scalp_sl_mult".into(), json!(self.view.scalp_sl_mult));

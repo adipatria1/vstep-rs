@@ -203,6 +203,7 @@ pub struct BotConfig {
     pub atr_max_hold_bars: usize,
     pub atr_ml_enabled: bool,
     pub atr_ml_top_pct: f64,
+    pub atr_live_sr_cut_loss: bool,
     pub scalp_tp1_size_pct: f64,
     pub scalp_tp1_mult: f64,
     pub scalp_sl_mult: f64,
@@ -408,6 +409,7 @@ impl Default for BotConfig {
             atr_max_hold_bars: 120,
             atr_ml_enabled: true,
             atr_ml_top_pct: 30.0,
+            atr_live_sr_cut_loss: false,
             scalp_tp1_size_pct: 50.0,
             scalp_tp1_mult: 0.80,
             scalp_sl_mult: 1.25,
@@ -701,8 +703,17 @@ pub fn merge_and_normalize_config(current: &BotConfig, patch: &Map<String, Value
         new_cfg.execution_profile = "global".into();
     } else if new_cfg.bot_mode.eq_ignore_ascii_case("quant_ml_v2") {
         let preset = new_cfg.q2_preset.trim().to_ascii_lowercase();
-        new_cfg.q2_preset = if preset == "q2_1m_dl" { "q2_1m_dl".into() } else { "q2_5m_ew".into() };
-        new_cfg.q2_use_dl = new_cfg.q2_preset == "q2_1m_dl";
+        new_cfg.q2_preset = match preset.as_str() {
+            "q2_1m_dl" | "custom" => preset,
+            _ => "q2_5m_ew".into(),
+        };
+        new_cfg.q2_use_dl = if new_cfg.q2_preset == "q2_1m_dl" {
+            true
+        } else if new_cfg.q2_preset == "custom" {
+            new_cfg.q2_use_dl || new_cfg.q2_interval.trim().eq_ignore_ascii_case("1m")
+        } else {
+            false
+        };
         new_cfg.line_mode = "Anchor".into();
         if new_cfg.q2_chop_buf > 0.0 {
             new_cfg.ind_type = "hybrid_atr_er".into();
