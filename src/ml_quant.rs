@@ -175,7 +175,7 @@ impl TrainedAtrMl {
     }
 }
 
-fn er_over(bars: &[MlBar], i: usize, len: usize) -> f64 {
+pub(crate) fn er_over(bars: &[MlBar], i: usize, len: usize) -> f64 {
     if i < len || len == 0 {
         return 0.0;
     }
@@ -185,6 +185,21 @@ fn er_over(bars: &[MlBar], i: usize, len: usize) -> f64 {
         sum += (bars[k].c - bars[k - 1].c).abs();
     }
     if sum > 1e-12 { (net / sum).min(1.0) } else { 0.0 }
+}
+
+pub(crate) fn vwap_over(bars: &[MlBar], end_i: usize, win: usize) -> f64 {
+    if bars.is_empty() || win == 0 {
+        return 0.0;
+    }
+    let i = end_i.min(bars.len() - 1);
+    let st = i + 1 - win.min(i + 1);
+    let (mut pv, mut vs) = (0.0, 0.0);
+    for b in &bars[st..=i] {
+        let p = if b.poc > 0.0 { b.poc } else { b.c };
+        pv += p * b.v;
+        vs += b.v;
+    }
+    if vs > 1e-12 { pv / vs } else { bars[i].c }
 }
 
 pub fn extract_step_features(
@@ -1077,7 +1092,7 @@ pub struct TrainedQuantV2Ml {
     pub latest_btc_r15: f64,
 }
 
-fn atr_over_bars(bars: &[MlBar], end_i: usize, len: usize) -> f64 {
+pub(crate) fn atr_over_bars(bars: &[MlBar], end_i: usize, len: usize) -> f64 {
     if end_i == 0 || len == 0 {
         return 0.0;
     }
@@ -1100,7 +1115,7 @@ fn atr_over_bars(bars: &[MlBar], end_i: usize, len: usize) -> f64 {
     rma
 }
 
-fn ema_at(bars: &[MlBar], end_i: usize, len: usize) -> f64 {
+pub(crate) fn ema_at(bars: &[MlBar], end_i: usize, len: usize) -> f64 {
     let start = end_i.saturating_sub(len * 3);
     let a = 2.0 / ((len as f64) + 1.0);
     let mut cur = bars[start].c;

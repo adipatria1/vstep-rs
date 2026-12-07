@@ -862,6 +862,24 @@ mod tests {
         assert_eq!(q2_cfg.trail_strategy, "quant_v2");
         assert!((q2_cfg.scalp_tp1_mult - 0.80).abs() < 1e-6);
         assert!((q2_cfg.q2_tp1_mult - 1.20).abs() < 1e-6);
+
+        // Verify dedicated quantum_1m_hft mode (Kartu 8 Champ#3 CapVP & Top-20 Gainer) without touching q2_* fields
+        let q1m_patch = json!({
+            "bot_mode": "quantum_1m_hft",
+            "q1m_preset": "q1m_champ3",
+            "q1m_coin_mode": "top_gainers",
+            "q1m_max_active_coins": 8
+        });
+        let q1m_cfg = merge_and_normalize_config(&q2_cfg, q1m_patch.as_object().unwrap()).unwrap();
+        assert_eq!(q1m_cfg.bot_mode, "quantum_1m_hft");
+        assert_eq!(q1m_cfg.q1m_preset, "q1m_champ3");
+        assert_eq!(q1m_cfg.q1m_coin_mode, "top_gainers");
+        assert_eq!(q1m_cfg.q1m_max_active_coins, 8);
+        assert_eq!(q1m_cfg.trail_strategy, "quantum_1m");
+        assert!((q1m_cfg.q1m_min_atr_bp - 60.0).abs() < 1e-6);
+        assert!((q1m_cfg.q1m_long_sl_mult - 2.8).abs() < 1e-6);
+        assert_eq!(q1m_cfg.q1m_sl_cooldown_min, 30);
+        assert!((q1m_cfg.q2_tp1_mult - 1.20).abs() < 1e-6);
     }
 
     #[tokio::test]

@@ -238,6 +238,9 @@ pub struct ViewSummary {
     pub bot_mode: String,
     pub q2_preset: String,
     pub q2_use_dl: bool,
+    pub q1m_preset: String,
+    pub q1m_capvp_enabled: bool,
+    pub q1m_sl_cooldown_min: usize,
     pub coin_guard_enabled: bool,
     pub coin_guard_max_dd_mult: f64,
     pub coin_guard_loss_streak: usize,
@@ -311,6 +314,9 @@ impl Default for ViewSummary {
             bot_mode: "classic_volstep".into(),
             q2_preset: "q2_5m_ew".into(),
             q2_use_dl: false,
+            q1m_preset: "q1m_champ3".into(),
+            q1m_capvp_enabled: true,
+            q1m_sl_cooldown_min: 30,
             coin_guard_enabled: false,
             coin_guard_max_dd_mult: 2.0,
             coin_guard_loss_streak: 3,
@@ -463,6 +469,7 @@ pub struct BotContext {
     pub all_coin_ticks: HashMap<String, AllCoinTick>,
     pub scalp_coin_pnl: HashMap<String, f64>,
     pub scalp_coin_muted_until: HashMap<String, i64>,
+    pub q1m_sl_cooldown_until: HashMap<String, i64>,
     pub coin_loss_streaks: HashMap<String, usize>,
     pub coin_mute_strikes: HashMap<String, usize>,
     pub coin_banned_session: HashSet<String>,
@@ -509,6 +516,7 @@ impl BotContext {
             all_coin_ticks: HashMap::new(),
             scalp_coin_pnl: HashMap::new(),
             scalp_coin_muted_until: HashMap::new(),
+            q1m_sl_cooldown_until: HashMap::new(),
             coin_loss_streaks: HashMap::new(),
             coin_mute_strikes: HashMap::new(),
             coin_banned_session: HashSet::new(),
@@ -541,6 +549,7 @@ impl BotContext {
         self.all_coin_ticks.clear();
         self.scalp_coin_pnl.clear();
         self.scalp_coin_muted_until.clear();
+        self.q1m_sl_cooldown_until.clear();
         self.coin_loss_streaks.clear();
         self.coin_mute_strikes.clear();
         self.coin_banned_session.clear();
@@ -642,9 +651,16 @@ impl BotContext {
         self.margin_pct = cfg.margin_pct;
 
         let is_q2 = cfg.bot_mode.trim().eq_ignore_ascii_case("quant_ml_v2");
+        let is_q1m = cfg.bot_mode.trim().eq_ignore_ascii_case("quantum_1m_hft");
         self.view = ViewSummary {
             app_mode: cfg.app_mode.trim().to_ascii_lowercase(),
-            interval: if is_q2 { cfg.q2_interval.trim().to_ascii_lowercase() } else { cfg.interval.trim().to_ascii_lowercase() },
+            interval: if is_q1m {
+                "1m".into()
+            } else if is_q2 {
+                cfg.q2_interval.trim().to_ascii_lowercase()
+            } else {
+                cfg.interval.trim().to_ascii_lowercase()
+            },
             ind_type: cfg.ind_type.trim().to_ascii_lowercase(),
             line_mode: cfg.line_mode.clone(),
             vol_type: cfg.vol_type.clone(),
@@ -708,6 +724,9 @@ impl BotContext {
             bot_mode: cfg.bot_mode.trim().to_ascii_lowercase(),
             q2_preset: cfg.q2_preset.trim().to_ascii_lowercase(),
             q2_use_dl: cfg.q2_use_dl,
+            q1m_preset: cfg.q1m_preset.trim().to_ascii_lowercase(),
+            q1m_capvp_enabled: cfg.q1m_capvp_enabled,
+            q1m_sl_cooldown_min: cfg.q1m_sl_cooldown_min,
             coin_guard_enabled: cfg.coin_guard_enabled,
             coin_guard_max_dd_mult: cfg.coin_guard_max_dd_mult,
             coin_guard_loss_streak: cfg.coin_guard_loss_streak,
@@ -836,10 +855,15 @@ impl BotContext {
         cfg_sum.insert("bot_mode".into(), json!(self.view.bot_mode));
         cfg_sum.insert("q2_preset".into(), json!(self.view.q2_preset));
         cfg_sum.insert("q2_use_dl".into(), json!(self.view.q2_use_dl));
+        cfg_sum.insert("q1m_preset".into(), json!(self.view.q1m_preset));
+        cfg_sum.insert("q1m_capvp_enabled".into(), json!(self.view.q1m_capvp_enabled));
+        cfg_sum.insert("q1m_sl_cooldown_min".into(), json!(self.view.q1m_sl_cooldown_min));
         cfg_sum.insert("coin_guard_enabled".into(), json!(self.view.coin_guard_enabled));
         cfg_sum.insert("coin_guard_max_dd_mult".into(), json!(self.view.coin_guard_max_dd_mult));
         cfg_sum.insert("coin_guard_loss_streak".into(), json!(self.view.coin_guard_loss_streak));
         let now_t = now_ms();
+        let q1m_cd_cnt = self.q1m_sl_cooldown_until.values().filter(|&&t| t > now_t).count();
+        cfg_sum.insert("q1m_cooldown_count".into(), json!(q1m_cd_cnt));
         let muted_cnt = self.scalp_coin_muted_until.values().filter(|&&t| t > now_t).count();
         cfg_sum.insert("scalp_muted_count".into(), json!(muted_cnt));
         cfg_sum.insert("coin_banned_count".into(), json!(self.coin_banned_session.len()));

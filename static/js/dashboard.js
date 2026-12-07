@@ -441,9 +441,9 @@ function renderMarketData(rows, fromPaginator = false) {
               <div class="aq-sub-line">${escapeHtml(leg.aq_reason || "")}${tgtTxt ? ` | ${tgtTxt}` : ""}</div>
             </div>
           `;
-        } else if (leg.trail_active || ((leg.trail_strategy === "follow_sr" || leg.trail_strategy === "sr_flip" || leg.trail_strategy === "fvg_er_quant" || leg.trail_strategy === "atr_wide" || leg.trail_strategy === "atr_scalp" || leg.trail_strategy === "quant_v2") && leg.trail_level_str)) {
+        } else if (leg.trail_active || ((leg.trail_strategy === "follow_sr" || leg.trail_strategy === "sr_flip" || leg.trail_strategy === "fvg_er_quant" || leg.trail_strategy === "atr_wide" || leg.trail_strategy === "atr_scalp" || leg.trail_strategy === "quant_v2" || leg.trail_strategy === "quantum_1m") && leg.trail_level_str)) {
           const roiHint = leg.trail_roi_hint ? ` ${leg.trail_roi_hint}` : "";
-          const trTag = leg.trail_strategy === "follow_sr" ? "SR SL ≈" : (leg.trail_strategy === "sr_flip" ? "HOLD -> EXIT " : (leg.trail_strategy === "fvg_er_quant" ? "FVG+ER " : (leg.trail_strategy === "atr_wide" ? "ATR-W ≈" : (leg.trail_strategy === "quant_v2" ? "Q2 ≈" : (leg.trail_strategy === "atr_scalp" ? "SCALP ≈" : "TRAIL ≈")))));
+          const trTag = leg.trail_strategy === "follow_sr" ? "SR SL ≈" : (leg.trail_strategy === "sr_flip" ? "HOLD -> EXIT " : (leg.trail_strategy === "fvg_er_quant" ? "FVG+ER " : (leg.trail_strategy === "atr_wide" ? "ATR-W ≈" : (leg.trail_strategy === "quant_v2" ? "Q2 ≈" : (leg.trail_strategy === "quantum_1m" ? "Q1M ≈" : (leg.trail_strategy === "atr_scalp" ? "SCALP ≈" : "TRAIL ≈"))))));
           exitHtml += `
             <div class="leg-row">
               <span class="tag-trail">${trTag}${leg.trail_level_str}${roiHint}</span>

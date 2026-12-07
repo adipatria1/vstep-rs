@@ -155,6 +155,27 @@ const QUANT_V2_PRESETS_JS = {
   }
 };
 
+const QUANTUM_1M_PRESETS_JS = {
+  q1m_champ3: {
+    coin_mode: "top_gainers", max_active_coins: 8, scanner_rescan_min: 10,
+    capvp_enabled: true, sl_cooldown_min: 30,
+    min_atr_bp: 60, long_min_slope: 2.0, long_min_d15: 0.15, long_max_vw240_atr: 5.0,
+    long_sl_mult: 2.8, long_act_mult: 3.8, long_cb_mult: 1.4, long_max_hold_bars: 240,
+    short_enabled: true, short_min_er60: 0.35, short_min_slope: 2.5, short_max_d15: -0.25,
+    short_sl_mult: 2.0, short_act_mult: 2.2, short_cb_mult: 0.9, short_max_hold_bars: 90,
+    desc: "Champ#3 CapVP (Default Top-20 Gainer, Tanpa Heatmap): ATR>=60bp, Slope>=2.0, d15>0.15, VW240<=5ATR + StrictShort + CapVP 0.5-1.5x + SL Cooldown 30m (PF 1.42 | WR 54%)."
+  },
+  q1m_balanced55: {
+    coin_mode: "top_gainers", max_active_coins: 10, scanner_rescan_min: 10,
+    capvp_enabled: true, sl_cooldown_min: 20,
+    min_atr_bp: 55, long_min_slope: 1.8, long_min_d15: 0.13, long_max_vw240_atr: 5.5,
+    long_sl_mult: 2.8, long_act_mult: 3.8, long_cb_mult: 1.4, long_max_hold_bars: 240,
+    short_enabled: true, short_min_er60: 0.35, short_min_slope: 2.5, short_max_d15: -0.25,
+    short_sl_mult: 2.0, short_act_mult: 2.2, short_cb_mult: 0.9, short_max_hold_bars: 90,
+    desc: "Balanced55 CapVP (Top-20 Gainer, Frekuensi +23%, Tanpa Heatmap): ATR>=55bp, Slope>=1.8, d15>0.13, VW240<=5.5ATR + StrictShort + SL Cooldown 20m (PF 1.49 | WR 55%)."
+  }
+};
+
 function updateQ2MlArchLabel(isDl) {
   const lbl = document.getElementById("lblQ2MlArch");
   if (lbl) {
@@ -311,15 +332,83 @@ function markQuantV2Custom() {
   }
 }
 
+function toggleQ1mShort(on) {
+  const wrap = document.getElementById("secQ1mShortInputs");
+  if (wrap) wrap.style.display = on ? "" : "none";
+}
+
+function switchQ1mCoinSource(src) {
+  const s = (src || "top_gainers").toLowerCase();
+  const sel = document.getElementById("cfgQ1mCoinMode");
+  if (sel) sel.value = s;
+  const isMan = (s === "manual");
+  const secMan = document.getElementById("secQ1mManualCoins");
+  const secScan = document.getElementById("secQ1mScannerInputs");
+  if (secMan) secMan.style.display = isMan ? "" : "none";
+  if (secScan) secScan.style.display = isMan ? "none" : "";
+}
+
+function applyQ1mPreset(key) {
+  const k = (key || "q1m_champ3").toLowerCase();
+  const sel = document.getElementById("cfgQ1mPreset");
+  if (sel) sel.value = k;
+  const p = QUANTUM_1M_PRESETS_JS[k];
+  if (!p) {
+    if (typeof setHelpTip === "function") {
+      setHelpTip("tipQ1mPreset", "Mode Custom Quantum 1m: ubah threshold Long/Short, CapVP & SL Cooldown manual.");
+    }
+    return;
+  }
+  const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+  switchQ1mCoinSource(p.coin_mode);
+  setVal("cfgQ1mMaxCoins", p.max_active_coins);
+  setVal("cfgQ1mRescanMin", p.scanner_rescan_min);
+  const chkCap = document.getElementById("chkQ1mCapvpEnabled");
+  if (chkCap) chkCap.checked = !!p.capvp_enabled;
+  setVal("cfgQ1mSlCooldownMin", p.sl_cooldown_min);
+  setVal("cfgQ1mMinAtrBp", p.min_atr_bp);
+  setVal("cfgQ1mLongMinSlope", p.long_min_slope);
+  setVal("cfgQ1mLongMinD15", p.long_min_d15);
+  setVal("cfgQ1mLongMaxVw240Atr", p.long_max_vw240_atr);
+  setVal("cfgQ1mLongSlMult", p.long_sl_mult);
+  setVal("cfgQ1mLongActMult", p.long_act_mult);
+  setVal("cfgQ1mLongCbMult", p.long_cb_mult);
+  setVal("cfgQ1mLongMaxHold", p.long_max_hold_bars);
+  const chkShort = document.getElementById("chkQ1mShortEnabled");
+  if (chkShort) chkShort.checked = !!p.short_enabled;
+  toggleQ1mShort(!!p.short_enabled);
+  setVal("cfgQ1mShortMinEr60", p.short_min_er60);
+  setVal("cfgQ1mShortMinSlope", p.short_min_slope);
+  setVal("cfgQ1mShortMaxD15", p.short_max_d15);
+  setVal("cfgQ1mShortSlMult", p.short_sl_mult);
+  setVal("cfgQ1mShortActMult", p.short_act_mult);
+  setVal("cfgQ1mShortCbMult", p.short_cb_mult);
+  setVal("cfgQ1mShortMaxHold", p.short_max_hold_bars);
+  if (typeof setHelpTip === "function") {
+    setHelpTip("tipQ1mPreset", p.desc);
+  }
+}
+
+function markQ1mCustom() {
+  const sel = document.getElementById("cfgQ1mPreset");
+  if (sel && sel.value !== "custom") {
+    sel.value = "custom";
+    if (typeof setHelpTip === "function") {
+      setHelpTip("tipQ1mPreset", "Mode Custom Quantum 1m: ubah threshold Long/Short, CapVP & SL Cooldown manual.");
+    }
+  }
+}
+
 function switchBotMode(mode) {
   const raw = (mode || "classic_volstep").toLowerCase();
-  const m = (raw === "fvg_er_quant" || raw === "atr_wide_ml" || raw === "atr_scalp_ml" || raw === "quant_ml_v2") ? raw : "classic_volstep";
+  const m = (raw === "fvg_er_quant" || raw === "atr_wide_ml" || raw === "atr_scalp_ml" || raw === "quant_ml_v2" || raw === "quantum_1m_hft") ? raw : "classic_volstep";
   const sel = document.getElementById("cfgBotMode");
   if (sel) sel.value = m;
   const isFvg = (m === "fvg_er_quant");
   const isAtr = (m === "atr_wide_ml");
   const isScalp = (m === "atr_scalp_ml");
   const isQ2 = (m === "quant_ml_v2");
+  const isQ1m = (m === "quantum_1m_hft");
   const isClassic = (m === "classic_volstep");
 
   const legacyProfileWrap = document.getElementById("legacyProfileTabsWrap");
@@ -330,6 +419,7 @@ function switchBotMode(mode) {
   const atrSec = document.getElementById("atrWideModeSection");
   const scalpSec = document.getElementById("atrScalpModeSection");
   const q2Sec = document.getElementById("quantV2ModeSection");
+  const q1mSec = document.getElementById("quantum1mModeSection");
   const secScanner = document.getElementById("secScannerSettings");
   const desc = document.getElementById("botModeDesc");
 
@@ -341,7 +431,8 @@ function switchBotMode(mode) {
   if (atrSec) atrSec.style.display = isAtr ? "" : "none";
   if (scalpSec) scalpSec.style.display = isScalp ? "" : "none";
   if (q2Sec) q2Sec.style.display = isQ2 ? "" : "none";
-  if (secScanner && (isAtr || isScalp || isQ2)) secScanner.style.display = "none";
+  if (q1mSec) q1mSec.style.display = isQ1m ? "" : "none";
+  if (secScanner && (isAtr || isScalp || isQ2 || isQ1m)) secScanner.style.display = "none";
 
   if (desc) {
     desc.textContent = isFvg
@@ -352,7 +443,9 @@ function switchBotMode(mode) {
               ? "Mode ATR-Scalp Dual-ML: 1m Anchor ATR + Partial TP1 + BE(+12bp) + Runner Trailing + Heatmap 20 Koin & Dual-ML (Ridge + GBDT 34 Fitur)."
               : (isQ2
                   ? "Mode Quant ML + DL (20.38M-Tick): Pilih 5m Adaptive EW-ML SplitTP1 (PF 2.53) atau 1m Hybrid ATR+ER + Bag5-ResMLP Deep Learning (PF 1.84)."
-                  : "Mode Classic mempertahankan seluruh strategi & kustomisasi per-koin.")));
+                  : (isQ1m
+                      ? "Mode Quantum 1m HFT (Tanpa Heatmap): Champ#3 CapVP pada Top-20 24h Gainer + Live 15s aggTrade Delta + StrictShort + SL Cooldown 30m."
+                      : "Mode Classic mempertahankan seluruh strategi & kustomisasi per-koin."))));
   }
 
   if (isFvg) {
@@ -363,6 +456,8 @@ function switchBotMode(mode) {
     switchScalpCoinSource(document.getElementById("cfgScalpCoinMode")?.value || "all_coins");
   } else if (isQ2) {
     switchQ2CoinSource(document.getElementById("cfgQ2CoinMode")?.value || "all_coins");
+  } else if (isQ1m) {
+    switchQ1mCoinSource(document.getElementById("cfgQ1mCoinMode")?.value || "top_gainers");
   } else {
     switchCoinMode(document.getElementById("cfgCoinMode")?.value || "manual");
   }

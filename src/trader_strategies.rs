@@ -141,6 +141,24 @@ pub struct StratCfg {
     pub coin_guard_max_dd_mult: f64,
     pub coin_guard_loss_streak: usize,
     pub coin_guard_scanner_mode: bool,
+    pub q1m_capvp_enabled: bool,
+    pub q1m_min_atr_bp: f64,
+    pub q1m_long_min_slope: f64,
+    pub q1m_long_min_d15: f64,
+    pub q1m_long_max_vw240_atr: f64,
+    pub q1m_long_sl_mult: f64,
+    pub q1m_long_act_mult: f64,
+    pub q1m_long_cb_mult: f64,
+    pub q1m_long_max_hold_bars: usize,
+    pub q1m_short_enabled: bool,
+    pub q1m_short_min_er60: f64,
+    pub q1m_short_min_slope: f64,
+    pub q1m_short_max_d15: f64,
+    pub q1m_short_sl_mult: f64,
+    pub q1m_short_act_mult: f64,
+    pub q1m_short_cb_mult: f64,
+    pub q1m_short_max_hold_bars: usize,
+    pub q1m_sl_cooldown_min: usize,
 }
 
 pub fn is_scalp_family(s: &str) -> bool {
@@ -232,6 +250,8 @@ pub struct Leg {
     pub fvg_entry_signal: String,
     pub opened_bar: usize,
     pub atr_vv: f64,
+    pub q1m_cb_mult: f64,
+    pub q1m_max_hold_bars: usize,
 }
 
 impl Leg {
@@ -304,6 +324,8 @@ impl Leg {
             fvg_entry_signal: String::new(),
             opened_bar: 0,
             atr_vv: 0.0,
+            q1m_cb_mult: 0.0,
+            q1m_max_hold_bars: 0,
         }
     }
 
@@ -692,6 +714,139 @@ pub fn init_atr_scalp_leg(
             &info.tick,
         );
     }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Q1mSignal {
+    pub side: i32,
+    pub close_px: f64,
+    pub atr14_px: f64,
+    pub atr14_bp: f64,
+    pub slope_atr: f64,
+    pub er60: f64,
+    pub d15: f64,
+    pub vw240_dist_atr: f64,
+    pub sl_mult: f64,
+    pub act_mult: f64,
+    pub cb_mult: f64,
+    pub max_hold_bars: usize,
+    pub capvp_mult: f64,
+}
+
+/// Evaluate Quantum 1m HFT signal (Champ#3 CapVP / Balanced55 CapVP) on closed 1m MlBars.
+pub fn eval_quantum_1m_signal(cfg: &StratCfg, bars: &[crate::ml_quant::MlBar]) -> Option<Q1mSignal> {
+    if bars.len() < 260 {
+        return None;
+    }
+    let i = bars.len() - 1;
+    let last = &bars[i];
+    let close = last.c;
+    if !close.is_finite() || close <= 0.0 {
+        return None;
+    }
+    let atr14_px = crate::ml_quant::atr_over_bars(bars, i, 14);
+    if !atr14_px.is_finite() || atr14_px <= 0.0 {
+        return None;
+    }
+    let atr14_bp = (atr14_px / close) * 10_000.0;
+    if atr14_bp < cfg.q1m_min_atr_bp {
+        return None;
+    }
+    let ema21 = crate::ml_quant::ema_at(bars, i, 21);
+    let ema60 = crate::ml_quant::ema_at(bars, i, 60);
+    let ema240 = crate::ml_quant::ema_at(bars, i, 240);
+    let vw30 = crate::ml_quant::vwap_over(bars, i, 30);
+    let vw240 = crate::ml_quant::vwap_over(bars, i, 240);
+    let er60 = crate::ml_quant::er_over(bars, i, 60);
+    let slope_atr = (ema21 - ema240) / atr14_px;
+    let vw240_dist_atr = (close - vw240) / atr14_px;
+    // Prefer real 15s aggTrade flow once live WS ticks exist; fall back to bar TBR before first WS close.
+    let d15 = if last.tick_cnt >= 4.0 {
+        last.delta_15s_ratio
+    } else {
+        2.0 * last.tbr - 1.0
+    };
+
+    let build = |side: i32, sl_mult: f64, act_mult: f64, cb_mult: f64, max_hold_bars: usize| {
+        let capvp_mult = if cfg.q1m_capvp_enabled && sl_mult > 0.0 && atr14_bp > 0.0 {
+            (180.0 / (sl_mult * atr14_bp)).clamp(0.50, 1.50)
+        } else {
+            1.0
+        };
+        Q1mSignal {
+            side,
+            close_px: close,
+            atr14_px,
+            atr14_bp,
+            slope_atr,
+            er60,
+            d15,
+            vw240_dist_atr,
+            sl_mult,
+            act_mult,
+            cb_mult,
+            max_hold_bars,
+            capvp_mult,
+        }
+    };
+
+    if ema21 > ema60
+        && ema60 > ema240
+        && slope_atr >= cfg.q1m_long_min_slope
+        && (close <= vw30 || close <= ema21)
+        && vw240_dist_atr <= cfg.q1m_long_max_vw240_atr
+        && d15 > cfg.q1m_long_min_d15
+    {
+        return Some(build(
+            1,
+            cfg.q1m_long_sl_mult,
+            cfg.q1m_long_act_mult,
+            cfg.q1m_long_cb_mult,
+            cfg.q1m_long_max_hold_bars,
+        ));
+    }
+
+    if cfg.q1m_short_enabled
+        && er60 >= cfg.q1m_short_min_er60
+        && ema21 < ema60
+        && ema60 < ema240
+        && (-slope_atr) >= cfg.q1m_short_min_slope
+        && (close >= vw30 || close >= ema21)
+        && d15 < cfg.q1m_short_max_d15
+    {
+        return Some(build(
+            -1,
+            cfg.q1m_short_sl_mult,
+            cfg.q1m_short_act_mult,
+            cfg.q1m_short_cb_mult,
+            cfg.q1m_short_max_hold_bars,
+        ));
+    }
+
+    None
+}
+
+/// Initialize per-leg Quantum 1m ATR SL, activation, callback, and max-hold state.
+pub fn init_quantum_1m_leg(
+    info: &SymbolInfo,
+    eng: &VolStepEngine,
+    sig: &Q1mSignal,
+    leg: &mut Leg,
+) {
+    leg.opened_bar = eng.closed_bars_count;
+    leg.atr_vv = sig.atr14_px;
+    leg.q1m_cb_mult = sig.cb_mult;
+    leg.q1m_max_hold_bars = sig.max_hold_bars;
+    leg.trail_mode = "soft".into();
+    leg.cb_price_pct = 0.0;
+    leg.trail_active = false;
+    leg.runner_sl_price = None;
+
+    let sf = leg.side as f64;
+    let raw_sl = (leg.entry - sf * sig.sl_mult * sig.atr14_px).max(leg.entry * 0.05);
+    leg.sl_price = Some(quantize_f64(raw_sl, &info.tick, RoundingStrategy::MidpointNearestEven));
+    let raw_act = (leg.entry + sf * sig.act_mult * sig.atr14_px).max(leg.entry * 0.05);
+    leg.act_price = Some(quantize_f64(raw_act, &info.tick, RoundingStrategy::MidpointNearestEven));
 }
 
 pub fn eval_auto_quant_leg(
@@ -1601,13 +1756,40 @@ pub fn eval_trail_tick(
                     }
                 }
             }
-            "atr_wide" | "atr_scalp" | "quant_v2" => {
+            "atr_wide" | "atr_scalp" | "quant_v2" | "quantum_1m" => {
                 let is_scalp = is_scalp_family(&cfg.trail_strategy);
                 let is_q2 = cfg.trail_strategy == "quant_v2";
-                let max_hold = if is_scalp { cfg.scalp_max_hold_bars } else { cfg.atr_max_hold_bars };
-                let cb_mult = if is_scalp { cfg.scalp_cb_mult } else { cfg.atr_cb_mult };
-                let label_tag = if is_q2 { "QUANT-V2" } else if is_scalp { "ATR-SCALP" } else { "ATR-WIDE" };
-                let close_why = if is_scalp { "atr_scalp_runner" } else { "atr_wide_trail" };
+                let is_q1m = cfg.trail_strategy == "quantum_1m";
+                let max_hold = if is_q1m {
+                    leg.q1m_max_hold_bars
+                } else if is_scalp {
+                    cfg.scalp_max_hold_bars
+                } else {
+                    cfg.atr_max_hold_bars
+                };
+                let cb_mult = if is_q1m {
+                    leg.q1m_cb_mult
+                } else if is_scalp {
+                    cfg.scalp_cb_mult
+                } else {
+                    cfg.atr_cb_mult
+                };
+                let label_tag = if is_q1m {
+                    "Q1M-HFT"
+                } else if is_q2 {
+                    "QUANT-V2"
+                } else if is_scalp {
+                    "ATR-SCALP"
+                } else {
+                    "ATR-WIDE"
+                };
+                let close_why = if is_q1m {
+                    "quantum_1m_trail"
+                } else if is_scalp {
+                    "atr_scalp_runner"
+                } else {
+                    "atr_wide_trail"
+                };
 
                 if max_hold > 0
                     && eng.closed_bars_count.saturating_sub(leg.opened_bar) >= max_hold
@@ -1877,7 +2059,135 @@ mod tests {
             coin_guard_max_dd_mult: 2.0,
             coin_guard_loss_streak: 3,
             coin_guard_scanner_mode: false,
+            q1m_capvp_enabled: true,
+            q1m_min_atr_bp: 60.0,
+            q1m_long_min_slope: 2.0,
+            q1m_long_min_d15: 0.15,
+            q1m_long_max_vw240_atr: 5.0,
+            q1m_long_sl_mult: 2.8,
+            q1m_long_act_mult: 3.8,
+            q1m_long_cb_mult: 1.4,
+            q1m_long_max_hold_bars: 240,
+            q1m_short_enabled: true,
+            q1m_short_min_er60: 0.35,
+            q1m_short_min_slope: 2.5,
+            q1m_short_max_d15: -0.25,
+            q1m_short_sl_mult: 2.0,
+            q1m_short_act_mult: 2.2,
+            q1m_short_cb_mult: 0.9,
+            q1m_short_max_hold_bars: 90,
+            q1m_sl_cooldown_min: 30,
         }
+    }
+
+    #[test]
+    fn test_quantum_1m_champ3_long_short_capvp_and_vwap_cap() {
+        let mut cfg = dummy_strat_cfg();
+        cfg.trail_strategy = "quantum_1m".into();
+
+        // Build 300 1m bars with strong steady uptrend (EMA21 > EMA60 > EMA240), then pullback to EMA21.
+        let mut up_bars = Vec::with_capacity(300);
+        let mut px = 100.0_f64;
+        for i in 0..299 {
+            px *= 1.0004; // steady +4bp/bar climb so VWAP240 stays within 5 ATR
+            up_bars.push(crate::ml_quant::MlBar {
+                ts_sec: (i as i64) * 60,
+                o: px * 0.997,
+                h: px * 1.005,
+                l: px * 0.995,
+                c: px,
+                v: 1000.0,
+                tbr: 0.65,
+                poc: px,
+                tick_cnt: 20.0,
+                vol_15s_frac: 0.3,
+                delta_15s_ratio: 0.25,
+                ..Default::default()
+            });
+        }
+        // Pullback final bar below EMA21/VWAP30 with positive d15 > 0.15
+        let prev_c = up_bars.last().unwrap().c;
+        let pull_c = prev_c * 0.991;
+        up_bars.push(crate::ml_quant::MlBar {
+            ts_sec: 299 * 60,
+            o: prev_c,
+            h: prev_c * 1.002,
+            l: pull_c * 0.995,
+            c: pull_c,
+            v: 1500.0,
+            tbr: 0.70,
+            poc: pull_c,
+            tick_cnt: 25.0,
+            vol_15s_frac: 0.35,
+            delta_15s_ratio: 0.28,
+            ..Default::default()
+        });
+        let sig = eval_quantum_1m_signal(&cfg, &up_bars).expect("expected Champ#3 Long signal");
+        assert_eq!(sig.side, 1);
+        assert_eq!(sig.sl_mult, 2.8);
+        assert_eq!(sig.act_mult, 3.8);
+        assert_eq!(sig.cb_mult, 1.4);
+        assert_eq!(sig.max_hold_bars, 240);
+        assert!(sig.capvp_mult >= 0.50 && sig.capvp_mult <= 1.50);
+
+        // Weak d15 must block Long entry
+        let mut weak_d15 = up_bars.clone();
+        weak_d15.last_mut().unwrap().delta_15s_ratio = 0.10;
+        assert!(eval_quantum_1m_signal(&cfg, &weak_d15).is_none());
+
+        // Tight VWAP240 exhaustion cap must block late blow-off Long
+        let mut capped_cfg = cfg.clone();
+        capped_cfg.q1m_long_max_vw240_atr = 0.01;
+        assert!(eval_quantum_1m_signal(&capped_cfg, &up_bars).is_none());
+
+        // Strict Short: steady downtrend + high ER60 + bounce above VWAP30/EMA21 + d15 < -0.25
+        let mut dn_bars = Vec::with_capacity(300);
+        let mut dpx = 200.0_f64;
+        for i in 0..299 {
+            dpx *= 0.9994;
+            dn_bars.push(crate::ml_quant::MlBar {
+                ts_sec: (i as i64) * 60,
+                o: dpx * 1.003,
+                h: dpx * 1.005,
+                l: dpx * 0.995,
+                c: dpx,
+                v: 1000.0,
+                tbr: 0.35,
+                poc: dpx,
+                tick_cnt: 20.0,
+                vol_15s_frac: 0.3,
+                delta_15s_ratio: -0.35,
+                ..Default::default()
+            });
+        }
+        let d_prev = dn_bars.last().unwrap().c;
+        let bounce_c = d_prev * 1.009;
+        dn_bars.push(crate::ml_quant::MlBar {
+            ts_sec: 299 * 60,
+            o: d_prev,
+            h: bounce_c * 1.005,
+            l: d_prev * 0.998,
+            c: bounce_c,
+            v: 1500.0,
+            tbr: 0.30,
+            poc: bounce_c,
+            tick_cnt: 25.0,
+            vol_15s_frac: 0.4,
+            delta_15s_ratio: -0.35,
+            ..Default::default()
+        });
+        let s_sig = eval_quantum_1m_signal(&cfg, &dn_bars).expect("expected StrictShort signal");
+        assert_eq!(s_sig.side, -1);
+        assert_eq!(s_sig.sl_mult, 2.0);
+        assert_eq!(s_sig.act_mult, 2.2);
+        assert_eq!(s_sig.cb_mult, 0.9);
+        assert_eq!(s_sig.max_hold_bars, 90);
+        assert!(s_sig.er60 >= 0.35);
+
+        // If ER60 threshold unattainable (e.g. 0.99), StrictShort rejects
+        let mut strict_er = cfg.clone();
+        strict_er.q1m_short_min_er60 = 0.99;
+        assert!(eval_quantum_1m_signal(&strict_er, &dn_bars).is_none());
     }
 
     #[test]

@@ -296,6 +296,10 @@ const MODE_VIEW_META = {
     title: "Quant ML + DL",
     subtitle: "20.38M-Tick Champions: 5m Adaptive EW-ML (PF 2.53) & 1m Hybrid ATR+ER + ResMLP Deep Learning (PF 1.84)",
   },
+  quantum_1m_hft: {
+    title: "Quantum 1m HFT",
+    subtitle: "Champ#3 CapVP Top-20 Gainer (Tanpa Heatmap): 1m EMA/VWAP + 15s Delta + StrictShort + SL Cooldown 30m",
+  },
   arbitrage: {
     title: "Arbitrage & Stat-Arb",
     subtitle: "Cross-Pair OLS Z-Score & Dual-Quote VIP 0",
@@ -311,6 +315,7 @@ function getSavedTradingMode(cfg) {
   if (botM === "atr_wide_ml") return "atr_wide_ml";
   if (botM === "atr_scalp_ml") return "atr_scalp_ml";
   if (botM === "quant_ml_v2") return "quant_ml_v2";
+  if (botM === "quantum_1m_hft") return "quantum_1m_hft";
   let execP = String(c.execution_profile || "").toLowerCase();
   if (execP !== "global" && execP !== "custom") {
     const ovs = c.coin_overrides || {};
@@ -351,6 +356,7 @@ function refreshHubSummary() {
     ["atr_wide_ml", "modeCardAtrWide", "hubBadgeAtrWide"],
     ["atr_scalp_ml", "modeCardAtrScalp", "hubBadgeAtrScalp"],
     ["quant_ml_v2", "modeCardQuantV2", "hubBadgeQuantV2"],
+    ["quantum_1m_hft", "modeCardQuantum1m", "hubBadgeQuantum1m"],
   ];
   for (const [m, cardId, badgeId] of cardMap) {
     const card = document.getElementById(cardId);
@@ -407,6 +413,16 @@ function refreshHubSummary() {
     const arch = (q2Pre === "q2_1m_dl" || c.q2_use_dl) ? "ResMLP DL + Hybrid ER" : "EW-ML HL 12h";
     const probLbl = (c.q2_ml_enabled !== false) ? `P>=${c.q2_ml_min_prob ?? 0.55}` : "HM-Only";
     mQ2.textContent = `${q2Tf} · ${arch} · Step ${q2Vm}x · ${probLbl}`;
+  }
+  const mQ1m = document.getElementById("hubMetaQuantum1m");
+  if (mQ1m) {
+    const q1mPre = (c.q1m_preset || "q1m_champ3").toLowerCase();
+    const preLbl = q1mPre === "q1m_balanced55" ? "Balanced55" : (q1mPre === "custom" ? "Custom" : "Champ#3");
+    const capLbl = (c.q1m_capvp_enabled !== false) ? "CapVP" : "Equal";
+    const maxC = c.q1m_max_active_coins || 8;
+    const cm = (c.q1m_coin_mode || "top_gainers").toLowerCase();
+    const srcLbl = cm === "manual" ? "Manual" : (cm === "top_gainers_losers" ? "Top20 G+L" : "Top20 Gainer");
+    mQ1m.textContent = `1m · ${preLbl} ${capLbl} · ${srcLbl} · Max ${maxC}`;
   }
 }
 
@@ -496,6 +512,10 @@ function openSettingsView(view) {
   } else if (valid === "quant_ml_v2") {
     if (typeof switchAppMode === "function") switchAppMode("trade");
     if (typeof switchBotMode === "function") switchBotMode("quant_ml_v2");
+    switchSettingsTab("global");
+  } else if (valid === "quantum_1m_hft") {
+    if (typeof switchAppMode === "function") switchAppMode("trade");
+    if (typeof switchBotMode === "function") switchBotMode("quantum_1m_hft");
     switchSettingsTab("global");
   } else if (valid === "arbitrage") {
     if (typeof switchAppMode === "function") switchAppMode("arbitrage");
@@ -873,6 +893,37 @@ async function openSettings() {
     setSv("cfgQ2CoinMaxDdMult", currentConfig.q2_coin_max_dd_mult !== undefined ? currentConfig.q2_coin_max_dd_mult : 2.0);
     if (typeof switchQ2CoinSource === "function") switchQ2CoinSource(q2Cm);
 
+    // Sync dedicated Quantum 1m HFT (Kartu 8: q1m_* isolated fields)
+    const q1mPre = (currentConfig.q1m_preset || "q1m_champ3").toLowerCase();
+    setSv("cfgQ1mPreset", q1mPre);
+    const q1mCm = currentConfig.q1m_coin_mode || "top_gainers";
+    setSv("cfgQ1mManualSymbols", currentConfig.q1m_manual_symbols || "BTCUSDT,ETHUSDT,SOLUSDT,DOGEUSDT,SUIUSDT,BNBUSDT");
+    setSv("cfgQ1mMaxCoins", currentConfig.q1m_max_active_coins !== undefined ? currentConfig.q1m_max_active_coins : 8);
+    setSv("cfgQ1mRescanMin", currentConfig.q1m_scanner_rescan_min !== undefined ? currentConfig.q1m_scanner_rescan_min : 10);
+    const chkQ1mCap = document.getElementById("chkQ1mCapvpEnabled");
+    if (chkQ1mCap) chkQ1mCap.checked = currentConfig.q1m_capvp_enabled !== undefined ? !!currentConfig.q1m_capvp_enabled : true;
+    setSv("cfgQ1mSlCooldownMin", currentConfig.q1m_sl_cooldown_min !== undefined ? currentConfig.q1m_sl_cooldown_min : 30);
+    setSv("cfgQ1mMinAtrBp", currentConfig.q1m_min_atr_bp !== undefined ? currentConfig.q1m_min_atr_bp : 60);
+    setSv("cfgQ1mLongMinSlope", currentConfig.q1m_long_min_slope !== undefined ? currentConfig.q1m_long_min_slope : 2.0);
+    setSv("cfgQ1mLongMinD15", currentConfig.q1m_long_min_d15 !== undefined ? currentConfig.q1m_long_min_d15 : 0.15);
+    setSv("cfgQ1mLongMaxVw240Atr", currentConfig.q1m_long_max_vw240_atr !== undefined ? currentConfig.q1m_long_max_vw240_atr : 5.0);
+    setSv("cfgQ1mLongSlMult", currentConfig.q1m_long_sl_mult !== undefined ? currentConfig.q1m_long_sl_mult : 2.8);
+    setSv("cfgQ1mLongActMult", currentConfig.q1m_long_act_mult !== undefined ? currentConfig.q1m_long_act_mult : 3.8);
+    setSv("cfgQ1mLongCbMult", currentConfig.q1m_long_cb_mult !== undefined ? currentConfig.q1m_long_cb_mult : 1.4);
+    setSv("cfgQ1mLongMaxHold", currentConfig.q1m_long_max_hold_bars !== undefined ? currentConfig.q1m_long_max_hold_bars : 240);
+    const q1mShortOn = currentConfig.q1m_short_enabled !== undefined ? !!currentConfig.q1m_short_enabled : true;
+    const chkQ1mShort = document.getElementById("chkQ1mShortEnabled");
+    if (chkQ1mShort) chkQ1mShort.checked = q1mShortOn;
+    if (typeof toggleQ1mShort === "function") toggleQ1mShort(q1mShortOn);
+    setSv("cfgQ1mShortMinEr60", currentConfig.q1m_short_min_er60 !== undefined ? currentConfig.q1m_short_min_er60 : 0.35);
+    setSv("cfgQ1mShortMinSlope", currentConfig.q1m_short_min_slope !== undefined ? currentConfig.q1m_short_min_slope : 2.5);
+    setSv("cfgQ1mShortMaxD15", currentConfig.q1m_short_max_d15 !== undefined ? currentConfig.q1m_short_max_d15 : -0.25);
+    setSv("cfgQ1mShortSlMult", currentConfig.q1m_short_sl_mult !== undefined ? currentConfig.q1m_short_sl_mult : 2.0);
+    setSv("cfgQ1mShortActMult", currentConfig.q1m_short_act_mult !== undefined ? currentConfig.q1m_short_act_mult : 2.2);
+    setSv("cfgQ1mShortCbMult", currentConfig.q1m_short_cb_mult !== undefined ? currentConfig.q1m_short_cb_mult : 0.9);
+    setSv("cfgQ1mShortMaxHold", currentConfig.q1m_short_max_hold_bars !== undefined ? currentConfig.q1m_short_max_hold_bars : 90);
+    if (typeof switchQ1mCoinSource === "function") switchQ1mCoinSource(q1mCm);
+
     switchBotMode(botMode);
 
     // Arbitrage Settings (Default Champion: Cross-Pair Mixed-Quote Rolling OLS)
@@ -1026,10 +1077,11 @@ async function saveSettingsForm() {
   const isViewAtr = (view === "atr_wide_ml");
   const isViewScalp = (view === "atr_scalp_ml");
   const isViewQ2 = (view === "quant_ml_v2");
+  const isViewQ1m = (view === "quantum_1m_hft");
   const isViewArb = (view === "arbitrage");
   const execProfile = isViewCustom ? "custom" : "global";
   const finalCoinMode = document.getElementById("cfgCoinMode") ? document.getElementById("cfgCoinMode").value : "manual";
-  const botMode = isViewFvg ? "fvg_er_quant" : (isViewAtr ? "atr_wide_ml" : (isViewScalp ? "atr_scalp_ml" : (isViewQ2 ? "quant_ml_v2" : "classic_volstep")));
+  const botMode = isViewFvg ? "fvg_er_quant" : (isViewAtr ? "atr_wide_ml" : (isViewScalp ? "atr_scalp_ml" : (isViewQ2 ? "quant_ml_v2" : (isViewQ1m ? "quantum_1m_hft" : "classic_volstep"))));
   const isFvgEr = isViewFvg;
 
   const fullTradePayload = {
@@ -1041,7 +1093,7 @@ async function saveSettingsForm() {
     demo_api_secret: currentConfig.demo_api_secret || "",
     live_api_key: currentConfig.live_api_key || "",
     live_api_secret: currentConfig.live_api_secret || "",
-    trail_strategy: isFvgEr ? "fvg_er_quant" : (isViewAtr ? "atr_wide" : (isViewScalp ? "atr_scalp" : (isViewQ2 ? "quant_v2" : trailStrategy))),
+    trail_strategy: isFvgEr ? "fvg_er_quant" : (isViewAtr ? "atr_wide" : (isViewScalp ? "atr_scalp" : (isViewQ2 ? "quant_v2" : (isViewQ1m ? "quantum_1m" : trailStrategy)))),
     trail_mode_type: trailModeType,
     coin_mode: isFvgEr
       ? (document.getElementById("cfgFvgCoinSource")?.value || "top_gainers_losers")
@@ -1294,6 +1346,44 @@ async function saveSettingsForm() {
       return Number.isNaN(v) ? 2.0 : Math.max(0, v);
     })(),
     q2_scan_all_coins: (document.getElementById("cfgQ2CoinMode")?.value || "all_coins") === "all_coins",
+    q1m_preset: document.getElementById("cfgQ1mPreset")?.value || "q1m_champ3",
+    q1m_coin_mode: document.getElementById("cfgQ1mCoinMode")?.value || "top_gainers",
+    q1m_manual_symbols: document.getElementById("cfgQ1mManualSymbols")?.value.trim() || "BTCUSDT,ETHUSDT,SOLUSDT,DOGEUSDT,SUIUSDT,BNBUSDT",
+    q1m_max_active_coins: parseInt(document.getElementById("cfgQ1mMaxCoins")?.value, 10) || 8,
+    q1m_scanner_rescan_min: (() => {
+      const v = parseFloat(document.getElementById("cfgQ1mRescanMin")?.value);
+      return Number.isNaN(v) ? 10.0 : Math.max(0, v);
+    })(),
+    q1m_capvp_enabled: document.getElementById("chkQ1mCapvpEnabled") ? document.getElementById("chkQ1mCapvpEnabled").checked : true,
+    q1m_sl_cooldown_min: (() => {
+      const v = parseInt(document.getElementById("cfgQ1mSlCooldownMin")?.value, 10);
+      return Number.isNaN(v) ? 30 : Math.max(0, v);
+    })(),
+    q1m_min_atr_bp: parseFloat(document.getElementById("cfgQ1mMinAtrBp")?.value) || 60.0,
+    q1m_long_min_slope: parseFloat(document.getElementById("cfgQ1mLongMinSlope")?.value) || 2.0,
+    q1m_long_min_d15: (() => {
+      const v = parseFloat(document.getElementById("cfgQ1mLongMinD15")?.value);
+      return Number.isNaN(v) ? 0.15 : v;
+    })(),
+    q1m_long_max_vw240_atr: parseFloat(document.getElementById("cfgQ1mLongMaxVw240Atr")?.value) || 5.0,
+    q1m_long_sl_mult: parseFloat(document.getElementById("cfgQ1mLongSlMult")?.value) || 2.8,
+    q1m_long_act_mult: parseFloat(document.getElementById("cfgQ1mLongActMult")?.value) || 3.8,
+    q1m_long_cb_mult: parseFloat(document.getElementById("cfgQ1mLongCbMult")?.value) || 1.4,
+    q1m_long_max_hold_bars: parseInt(document.getElementById("cfgQ1mLongMaxHold")?.value, 10) || 240,
+    q1m_short_enabled: document.getElementById("chkQ1mShortEnabled") ? document.getElementById("chkQ1mShortEnabled").checked : true,
+    q1m_short_min_er60: (() => {
+      const v = parseFloat(document.getElementById("cfgQ1mShortMinEr60")?.value);
+      return Number.isNaN(v) ? 0.35 : v;
+    })(),
+    q1m_short_min_slope: parseFloat(document.getElementById("cfgQ1mShortMinSlope")?.value) || 2.5,
+    q1m_short_max_d15: (() => {
+      const v = parseFloat(document.getElementById("cfgQ1mShortMaxD15")?.value);
+      return Number.isNaN(v) ? -0.25 : v;
+    })(),
+    q1m_short_sl_mult: parseFloat(document.getElementById("cfgQ1mShortSlMult")?.value) || 2.0,
+    q1m_short_act_mult: parseFloat(document.getElementById("cfgQ1mShortActMult")?.value) || 2.2,
+    q1m_short_cb_mult: parseFloat(document.getElementById("cfgQ1mShortCbMult")?.value) || 0.9,
+    q1m_short_max_hold_bars: parseInt(document.getElementById("cfgQ1mShortMaxHold")?.value, 10) || 90,
     fvg_preset: document.getElementById("cfgFvgPreset")?.value || "scalp_5m",
     fvg_coin_source: document.getElementById("cfgFvgCoinSource")?.value || "top_gainers_losers",
     fvg_manual_symbols: document.getElementById("cfgFvgManualSymbols")?.value.trim() || "BTCUSDT,SOLUSDT,ETHUSDT",

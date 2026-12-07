@@ -252,6 +252,29 @@ pub struct BotConfig {
     pub q2_min_coin_pf: f64,
     pub q2_coin_max_dd_mult: f64,
     pub q2_scan_all_coins: bool,
+    pub q1m_preset: String,
+    pub q1m_coin_mode: String,
+    pub q1m_manual_symbols: String,
+    pub q1m_max_active_coins: usize,
+    pub q1m_scanner_rescan_min: f64,
+    pub q1m_capvp_enabled: bool,
+    pub q1m_min_atr_bp: f64,
+    pub q1m_long_min_slope: f64,
+    pub q1m_long_min_d15: f64,
+    pub q1m_long_max_vw240_atr: f64,
+    pub q1m_long_sl_mult: f64,
+    pub q1m_long_act_mult: f64,
+    pub q1m_long_cb_mult: f64,
+    pub q1m_long_max_hold_bars: usize,
+    pub q1m_short_enabled: bool,
+    pub q1m_short_min_er60: f64,
+    pub q1m_short_min_slope: f64,
+    pub q1m_short_max_d15: f64,
+    pub q1m_short_sl_mult: f64,
+    pub q1m_short_act_mult: f64,
+    pub q1m_short_cb_mult: f64,
+    pub q1m_short_max_hold_bars: usize,
+    pub q1m_sl_cooldown_min: usize,
     pub coin_guard_enabled: bool,
     pub coin_guard_max_dd_mult: f64,
     pub coin_guard_loss_streak: usize,
@@ -434,6 +457,29 @@ impl Default for BotConfig {
             q2_min_coin_pf: 0.0,
             q2_coin_max_dd_mult: 2.0,
             q2_scan_all_coins: true,
+            q1m_preset: "q1m_champ3".into(),
+            q1m_coin_mode: "top_gainers".into(),
+            q1m_manual_symbols: "BTCUSDT,ETHUSDT,SOLUSDT,DOGEUSDT,SUIUSDT,BNBUSDT".into(),
+            q1m_max_active_coins: 8,
+            q1m_scanner_rescan_min: 10.0,
+            q1m_capvp_enabled: true,
+            q1m_min_atr_bp: 60.0,
+            q1m_long_min_slope: 2.0,
+            q1m_long_min_d15: 0.15,
+            q1m_long_max_vw240_atr: 5.0,
+            q1m_long_sl_mult: 2.8,
+            q1m_long_act_mult: 3.8,
+            q1m_long_cb_mult: 1.4,
+            q1m_long_max_hold_bars: 240,
+            q1m_short_enabled: true,
+            q1m_short_min_er60: 0.35,
+            q1m_short_min_slope: 2.5,
+            q1m_short_max_d15: -0.25,
+            q1m_short_sl_mult: 2.0,
+            q1m_short_act_mult: 2.2,
+            q1m_short_cb_mult: 0.9,
+            q1m_short_max_hold_bars: 90,
+            q1m_sl_cooldown_min: 30,
             coin_guard_enabled: false,
             coin_guard_max_dd_mult: 2.0,
             coin_guard_loss_streak: 3,
@@ -666,6 +712,56 @@ pub fn merge_and_normalize_config(current: &BotConfig, patch: &Map<String, Value
             new_cfg.vol_type = "ATR".into();
         }
         new_cfg.trail_strategy = "quant_v2".into();
+        new_cfg.execution_profile = "global".into();
+    } else if new_cfg.bot_mode.eq_ignore_ascii_case("quantum_1m_hft") {
+        let preset = new_cfg.q1m_preset.trim().to_ascii_lowercase();
+        new_cfg.q1m_preset = match preset.as_str() {
+            "q1m_balanced55" | "custom" => preset,
+            _ => "q1m_champ3".into(),
+        };
+        if new_cfg.q1m_preset == "q1m_champ3" {
+            new_cfg.q1m_min_atr_bp = 60.0;
+            new_cfg.q1m_long_min_slope = 2.0;
+            new_cfg.q1m_long_min_d15 = 0.15;
+            new_cfg.q1m_long_max_vw240_atr = 5.0;
+            new_cfg.q1m_long_sl_mult = 2.8;
+            new_cfg.q1m_long_act_mult = 3.8;
+            new_cfg.q1m_long_cb_mult = 1.4;
+            new_cfg.q1m_long_max_hold_bars = 240;
+            new_cfg.q1m_short_enabled = true;
+            new_cfg.q1m_short_min_er60 = 0.35;
+            new_cfg.q1m_short_min_slope = 2.5;
+            new_cfg.q1m_short_max_d15 = -0.25;
+            new_cfg.q1m_short_sl_mult = 2.0;
+            new_cfg.q1m_short_act_mult = 2.2;
+            new_cfg.q1m_short_cb_mult = 0.9;
+            new_cfg.q1m_short_max_hold_bars = 90;
+            new_cfg.q1m_sl_cooldown_min = 30;
+            new_cfg.q1m_capvp_enabled = true;
+        } else if new_cfg.q1m_preset == "q1m_balanced55" {
+            new_cfg.q1m_min_atr_bp = 55.0;
+            new_cfg.q1m_long_min_slope = 1.8;
+            new_cfg.q1m_long_min_d15 = 0.13;
+            new_cfg.q1m_long_max_vw240_atr = 5.5;
+            new_cfg.q1m_long_sl_mult = 2.8;
+            new_cfg.q1m_long_act_mult = 3.8;
+            new_cfg.q1m_long_cb_mult = 1.4;
+            new_cfg.q1m_long_max_hold_bars = 240;
+            new_cfg.q1m_short_enabled = true;
+            new_cfg.q1m_short_min_er60 = 0.35;
+            new_cfg.q1m_short_min_slope = 2.5;
+            new_cfg.q1m_short_max_d15 = -0.25;
+            new_cfg.q1m_short_sl_mult = 2.0;
+            new_cfg.q1m_short_act_mult = 2.2;
+            new_cfg.q1m_short_cb_mult = 0.9;
+            new_cfg.q1m_short_max_hold_bars = 90;
+            new_cfg.q1m_sl_cooldown_min = 20;
+            new_cfg.q1m_capvp_enabled = true;
+        }
+        new_cfg.ind_type = "anchor_atr".into();
+        new_cfg.line_mode = "Anchor".into();
+        new_cfg.vol_type = "ATR".into();
+        new_cfg.trail_strategy = "quantum_1m".into();
         new_cfg.execution_profile = "global".into();
     } else {
         match new_cfg.ind_type.trim().to_ascii_lowercase().as_str() {

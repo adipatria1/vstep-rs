@@ -14,11 +14,11 @@ use crate::state::{dstr, fmt_usd, format_utc_hms_and_full, now_ms, quantize, Bot
 use crate::trader_strategies::{
     aq_allow_sr_exit, aq_v2_allow_entry, calc_act_price, calc_cb_price_pct,
     calc_follow_sr_sl, calc_funding_condition, calc_net_roi, calc_roi_px, calc_tp_runner_be_px,
-    calc_tp_runner_target_px, clamp_scalp_risk_sl, eval_trail_tick, fmt_price,
-    format_close_reason, fvg_leg_exit_reason, get_funding_snapshot, init_atr_scalp_leg,
-    init_atr_wide_leg, init_auto_quant_leg, is_aq_strategy, is_scalp_family, quantize_f64, Leg,
-    LogLine, PendingFvgMeta, StratCfg, HEDGE_MAX_MARGIN_PCT, MIN_LEG_MARGIN_USDT,
-    MIN_LEG_NOTIONAL_USDT,
+    calc_tp_runner_target_px, clamp_scalp_risk_sl, eval_quantum_1m_signal, eval_trail_tick,
+    fmt_price, format_close_reason, fvg_leg_exit_reason, get_funding_snapshot, init_atr_scalp_leg,
+    init_atr_wide_leg, init_auto_quant_leg, init_quantum_1m_leg, is_aq_strategy, is_scalp_family,
+    quantize_f64, Leg, LogLine, PendingFvgMeta, Q1mSignal, StratCfg, HEDGE_MAX_MARGIN_PCT,
+    MIN_LEG_MARGIN_USDT, MIN_LEG_NOTIONAL_USDT,
 };
 use crate::volstep_engine::VolStepEngine;
 
@@ -34,6 +34,7 @@ pub struct TraderInner {
     pub sr_flip_skip_bar_time: i64,
     pub fvg_traded_ids: HashSet<u64>,
     pub pending_fvg_meta: Option<PendingFvgMeta>,
+    pub pending_q1m_sig: Option<Q1mSignal>,
     pub armed_after: i64,
 }
 
@@ -96,6 +97,7 @@ impl SymbolTrader {
                 sr_flip_skip_bar_time: -1,
                 fvg_traded_ids: HashSet::new(),
                 pending_fvg_meta: None,
+                pending_q1m_sig: None,
                 armed_after,
             }),
         })
@@ -194,6 +196,22 @@ impl SymbolTrader {
         };
         if let Some(b) = blocked {
             return (false, format!("Simbol diblokir: {}", b));
+        }
+
+        if self.cfg.trail_strategy == "quantum_1m" && self.cfg.q1m_sl_cooldown_min > 0 {
+            let cur_ms = now_ms();
+            let cd_until = self
+                .ctx
+                .read()
+                .await
+                .q1m_sl_cooldown_until
+                .get(&self.sym)
+                .copied()
+                .unwrap_or(0);
+            if cd_until > cur_ms {
+                let rem_m = ((cd_until - cur_ms) / 60_000).max(1);
+                return (false, format!("SL Cooldown Q1M aktif ~{}m", rem_m));
+            }
         }
 
         if self.cfg.coin_guard_active() {
@@ -377,6 +395,10 @@ impl SymbolTrader {
         if open_time <= armed_after {
             return;
         }
+        if self.cfg.trail_strategy == "quantum_1m" {
+            self.handle_quantum_1m_bar().await;
+            return;
+        }
         if self.cfg.trail_strategy == "fvg_er_quant" {
             self.handle_fvg_er_bar(open_p, high_p, low_p, close_p, is_step, step_dir)
                 .await;
@@ -433,6 +455,10 @@ impl SymbolTrader {
             }
         }
 
+        if self.cfg.trail_strategy == "quantum_1m" {
+            self.handle_quantum_1m_bar().await;
+            return;
+        }
         if self.cfg.trail_strategy == "fvg_er_quant" {
             if self.cfg.fvg_exit_mode == "fvg_cut_zone_or_sr"
                 && self.cfg.fvg_mitigate_mode == "realtime_wick"
@@ -1243,6 +1269,16 @@ impl SymbolTrader {
     }
 
     async fn calc_qty(&self, close_p: f64, n_legs: usize, tag: &str) -> Option<f64> {
+        self.calc_qty_scaled(close_p, n_legs, tag, 1.0).await
+    }
+
+    async fn calc_qty_scaled(
+        &self,
+        close_p: f64,
+        n_legs: usize,
+        tag: &str,
+        scale: f64,
+    ) -> Option<f64> {
         let (wallet, avail) = match self.sync_account_to_ctx().await {
             Ok(v) => v,
             Err(e) => {
@@ -1251,7 +1287,7 @@ impl SymbolTrader {
                 return None;
             }
         };
-        let margin = if self.cfg.margin_type == "fixed" {
+        let base_margin = if self.cfg.margin_type == "fixed" {
             self.cfg.margin_fixed
         } else {
             let pct = if self.cfg.hedge {
@@ -1261,6 +1297,7 @@ impl SymbolTrader {
             };
             wallet * pct
         };
+        let margin = base_margin * scale.clamp(0.25, 2.0);
         let notional = margin * (self.lev as f64);
         let min_not = self.info.min_notional.max(MIN_LEG_NOTIONAL_USDT);
         if !(margin >= MIN_LEG_MARGIN_USDT && notional >= min_not) {
@@ -1317,6 +1354,41 @@ impl SymbolTrader {
             return None;
         }
         Some(qty)
+    }
+
+    async fn handle_quantum_1m_bar(self: &Arc<Self>) {
+        let _guard = self.exec_lock.lock().await;
+        {
+            let inn = self.inner.read().await;
+            if !inn.legs.is_empty() || inn.blocked.is_some() {
+                return;
+            }
+        }
+        let bars: Vec<_> = self.eng.read().await.closed_ml_bars.iter().copied().collect();
+        let Some(sig) = eval_quantum_1m_signal(&self.cfg, &bars) else {
+            return;
+        };
+        let tag = if sig.side == 1 { "LONG" } else { "SHORT" };
+        let (ok_guard, _) = self.check_entry_guards(sig.side, tag).await;
+        if !ok_guard {
+            return;
+        }
+        let Some(qty) = self
+            .calc_qty_scaled(sig.close_px, 1, tag, sig.capvp_mult)
+            .await
+        else {
+            return;
+        };
+        self.inner.write().await.pending_q1m_sig = Some(sig);
+        if let Err(exc) = self.open_leg(sig.side, qty).await {
+            self.inner.write().await.pending_q1m_sig = None;
+            self.push_log(
+                format!("{} entry {} gagal: {}", self.sym, tag, exc.msg),
+                "bright_red",
+                "error",
+            )
+            .await;
+        }
     }
 
     async fn open_single(self: &Arc<Self>, side: i32, close_p: f64) {
@@ -1544,6 +1616,32 @@ impl SymbolTrader {
                     sl_str,
                     act_str,
                     self.cfg.scalp_cb_mult
+                );
+            }
+            "quantum_1m" => {
+                let maybe_sig = self.inner.write().await.pending_q1m_sig.take();
+                let sig = maybe_sig.unwrap_or(Q1mSignal {
+                    side,
+                    close_px: avg,
+                    atr14_px: live_vol.filter(|&v| v > 0.0).unwrap_or(avg * 0.008),
+                    atr14_bp: 80.0,
+                    slope_atr: 0.0,
+                    er60: 0.0,
+                    d15: 0.0,
+                    vw240_dist_atr: 0.0,
+                    sl_mult: if side == 1 { self.cfg.q1m_long_sl_mult } else { self.cfg.q1m_short_sl_mult },
+                    act_mult: if side == 1 { self.cfg.q1m_long_act_mult } else { self.cfg.q1m_short_act_mult },
+                    cb_mult: if side == 1 { self.cfg.q1m_long_cb_mult } else { self.cfg.q1m_short_cb_mult },
+                    max_hold_bars: if side == 1 { self.cfg.q1m_long_max_hold_bars } else { self.cfg.q1m_short_max_hold_bars },
+                    capvp_mult: 1.0,
+                });
+                let eng = self.eng.read().await;
+                init_quantum_1m_leg(&self.info, &eng, &sig, &mut leg);
+                let sl_str = fmt_price(decimals, leg.sl_price);
+                let act_str = fmt_price(decimals, leg.act_price);
+                mode_hint = format!(
+                    "Q1M-HFT [ATR {:.0}bp | Slope {:+.1} | d15 {:+.2} | CapVP {:.2}x] SL={} Act={} (Cb {:.1}x | MH {})",
+                    sig.atr14_bp, sig.slope_atr, sig.d15, sig.capvp_mult, sl_str, act_str, sig.cb_mult, sig.max_hold_bars
                 );
             }
             "fvg_er_quant" => {
@@ -2147,7 +2245,7 @@ impl SymbolTrader {
         if is_aq_strategy(strat)
             || matches!(
                 strat,
-                "stepped" | "hybrid" | "tp_runner" | "follow_sr" | "sr_flip" | "fvg_er_quant" | "atr_wide" | "atr_scalp" | "quant_v2"
+                "stepped" | "hybrid" | "tp_runner" | "follow_sr" | "sr_flip" | "fvg_er_quant" | "atr_wide" | "atr_scalp" | "quant_v2" | "quantum_1m"
             )
             || self.cfg.trail_exec_mode == "smart_limit"
         {
@@ -3066,6 +3164,26 @@ impl SymbolTrader {
             c.session.losses += 1;
         }
         c.record_equity_snapshot(true);
+        if self.cfg.trail_strategy == "quantum_1m" && self.cfg.q1m_sl_cooldown_min > 0 {
+            let r_low = reason.to_ascii_lowercase();
+            let is_sl_exit = r_low.starts_with("sl")
+                || r_low.contains("live_sl")
+                || r_low.contains("emergency_sl")
+                || (r_low.starts_with("external") && net_pnl < 0.0);
+            if is_sl_exit {
+                let cd_ms = (self.cfg.q1m_sl_cooldown_min as i64) * 60_000;
+                let until = exit_ms.max(now_ms()) + cd_ms;
+                c.q1m_sl_cooldown_until.insert(self.sym.clone(), until);
+                c.add_log(
+                    format!(
+                        "⏸️ {} SL Cooldown Q1M aktif {}m (selesai exit {})",
+                        self.sym, self.cfg.q1m_sl_cooldown_min, reason
+                    ),
+                    "yellow",
+                    "info",
+                );
+            }
+        }
         if self.cfg.coin_guard_active() {
             let dd_mult = self.cfg.eff_coin_dd_mult();
             let loss_streak = self.cfg.coin_guard_loss_streak;

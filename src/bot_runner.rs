@@ -113,10 +113,11 @@ fn build_global_strat_cfg(
     is_atr_wide_mode: bool,
     is_atr_scalp_mode: bool,
     is_quant_v2_mode: bool,
+    is_quantum_1m_mode: bool,
     coin_mode: &str,
 ) -> StratCfg {
     let base_url = if is_live { LIVE_REST_URL } else { DEMO_REST_URL };
-    let hedge = cfg.pos_mode.eq_ignore_ascii_case("hedge");
+    let hedge = !is_quantum_1m_mode && cfg.pos_mode.eq_ignore_ascii_case("hedge");
     let leverage_mode = if cfg.leverage_mode.eq_ignore_ascii_case("auto_max") {
         "auto_max"
     } else {
@@ -129,6 +130,8 @@ fn build_global_strat_cfg(
 
     let raw_strat = if is_fvg_er {
         "fvg_er_quant"
+    } else if is_quantum_1m_mode {
+        "quantum_1m"
     } else if is_atr_wide_mode {
         "atr_wide"
     } else if is_quant_v2_mode {
@@ -141,7 +144,7 @@ fn build_global_strat_cfg(
     let trail_strategy = match raw_strat.to_ascii_lowercase().as_str() {
         "classic" | "single" | "stepped" | "hybrid" | "tp_runner" | "auto_quant"
         | "auto_quant_v2" | "follow_sr" | "sr_flip" | "fvg_er_quant" | "atr_wide"
-        | "atr_scalp" | "quant_v2" => raw_strat.to_ascii_lowercase(),
+        | "atr_scalp" | "quant_v2" | "quantum_1m" => raw_strat.to_ascii_lowercase(),
         _ => "classic".into(),
     };
     let sr_shift_mode = if cfg.sr_shift_mode.eq_ignore_ascii_case("current") {
@@ -198,7 +201,13 @@ fn build_global_strat_cfg(
         margin_type: cfg.margin_type.clone(),
         margin_fixed: cfg.margin_fixed,
         coin_mode: coin_mode.to_string(),
-        max_active_coins: if is_quant_v2_mode { cfg.q2_max_active_coins } else { cfg.max_active_coins },
+        max_active_coins: if is_quantum_1m_mode {
+            cfg.q1m_max_active_coins
+        } else if is_quant_v2_mode {
+            cfg.q2_max_active_coins
+        } else {
+            cfg.max_active_coins
+        },
         trail_strategy,
         trail_mode_type,
         trail_act,
@@ -277,6 +286,24 @@ fn build_global_strat_cfg(
         coin_guard_max_dd_mult: cfg.coin_guard_max_dd_mult.clamp(0.0, 20.0),
         coin_guard_loss_streak: cfg.coin_guard_loss_streak.min(20),
         coin_guard_scanner_mode: !coin_mode.eq_ignore_ascii_case("manual"),
+        q1m_capvp_enabled: cfg.q1m_capvp_enabled,
+        q1m_min_atr_bp: cfg.q1m_min_atr_bp.clamp(5.0, 500.0),
+        q1m_long_min_slope: cfg.q1m_long_min_slope.clamp(0.1, 20.0),
+        q1m_long_min_d15: cfg.q1m_long_min_d15.clamp(-1.0, 1.0),
+        q1m_long_max_vw240_atr: cfg.q1m_long_max_vw240_atr.clamp(0.5, 30.0),
+        q1m_long_sl_mult: cfg.q1m_long_sl_mult.clamp(0.3, 15.0),
+        q1m_long_act_mult: cfg.q1m_long_act_mult.clamp(0.3, 20.0),
+        q1m_long_cb_mult: cfg.q1m_long_cb_mult.clamp(0.1, 10.0),
+        q1m_long_max_hold_bars: cfg.q1m_long_max_hold_bars.min(5000),
+        q1m_short_enabled: cfg.q1m_short_enabled,
+        q1m_short_min_er60: cfg.q1m_short_min_er60.clamp(0.0, 1.0),
+        q1m_short_min_slope: cfg.q1m_short_min_slope.clamp(0.1, 20.0),
+        q1m_short_max_d15: cfg.q1m_short_max_d15.clamp(-1.0, 1.0),
+        q1m_short_sl_mult: cfg.q1m_short_sl_mult.clamp(0.3, 15.0),
+        q1m_short_act_mult: cfg.q1m_short_act_mult.clamp(0.3, 20.0),
+        q1m_short_cb_mult: cfg.q1m_short_cb_mult.clamp(0.1, 10.0),
+        q1m_short_max_hold_bars: cfg.q1m_short_max_hold_bars.min(5000),
+        q1m_sl_cooldown_min: cfg.q1m_sl_cooldown_min.min(1440),
     }
 }
 
@@ -878,6 +905,7 @@ impl BotRunner {
         let is_atr_wide_mode = cfg.bot_mode.trim().eq_ignore_ascii_case("atr_wide_ml");
         let is_atr_scalp_mode = cfg.bot_mode.trim().eq_ignore_ascii_case("atr_scalp_ml");
         let is_quant_v2_mode = cfg.bot_mode.trim().eq_ignore_ascii_case("quant_ml_v2");
+        let is_quantum_1m_mode = cfg.bot_mode.trim().eq_ignore_ascii_case("quantum_1m_hft");
         let is_scalp_pool_mode = is_atr_scalp_mode || is_quant_v2_mode;
         let custom_active_symbols: Vec<String> = cfg
             .coin_overrides
@@ -906,22 +934,30 @@ impl BotRunner {
 
         let mut coin_mode = if is_fvg_er {
             cfg.fvg_coin_source.trim().to_ascii_lowercase()
+        } else if is_quantum_1m_mode {
+            cfg.q1m_coin_mode.trim().to_ascii_lowercase()
         } else if is_quant_v2_mode {
             cfg.q2_coin_mode.trim().to_ascii_lowercase()
         } else {
             cfg.coin_mode.trim().to_ascii_lowercase()
         };
-        let eff_manual_symbols = if is_quant_v2_mode {
+        let eff_manual_symbols = if is_quantum_1m_mode {
+            cfg.q1m_manual_symbols.clone()
+        } else if is_quant_v2_mode {
             cfg.q2_manual_symbols.clone()
         } else {
             cfg.symbols.clone()
         };
-        let max_active_coins = if is_quant_v2_mode {
+        let max_active_coins = if is_quantum_1m_mode {
+            cfg.q1m_max_active_coins
+        } else if is_quant_v2_mode {
             cfg.q2_max_active_coins
         } else {
             cfg.max_active_coins
         };
-        let scanner_rescan_min = if is_quant_v2_mode {
+        let scanner_rescan_min = if is_quantum_1m_mode {
+            cfg.q1m_scanner_rescan_min.clamp(0.0, 1440.0)
+        } else if is_quant_v2_mode {
             cfg.q2_scanner_rescan_min.clamp(0.0, 1440.0)
         } else {
             cfg.scanner_rescan_min.clamp(0.0, 1440.0)
@@ -1023,7 +1059,7 @@ impl BotRunner {
             }
 
             if is_scalp_pool_mode && coin_mode != "manual" {
-                let pool_lim = scanner_limit_for_mode(&coin_mode, true, is_atr_wide_mode, max_active_coins);
+                let pool_lim = scanner_limit_for_mode(&coin_mode, true, is_atr_wide_mode, false, max_active_coins);
                 let tmp_strat = build_global_strat_cfg(
                     &cfg,
                     is_live,
@@ -1031,6 +1067,7 @@ impl BotRunner {
                     is_atr_wide_mode,
                     is_atr_scalp_mode,
                     is_quant_v2_mode,
+                    false,
                     &coin_mode,
                 );
                 let tmp_iv = if is_quant_v2_mode {
@@ -1073,7 +1110,13 @@ impl BotRunner {
                     "cyan",
                     "info",
                 );
-                let scan_lim = scanner_limit_for_mode(&coin_mode, is_scalp_pool_mode, is_atr_wide_mode, max_active_coins);
+                let scan_lim = scanner_limit_for_mode(
+                    &coin_mode,
+                    is_scalp_pool_mode,
+                    is_atr_wide_mode,
+                    is_quantum_1m_mode,
+                    max_active_coins,
+                );
                 let min_vol = if cfg.coin_guard_enabled { 10_000_000.0 } else { 3_000_000.0 };
                 let scanned = if coin_mode == "all_coins" {
                     scan_all_coin_shortlist_with_rest_fallback(&self.http, &self.ctx, 12.0, scan_lim).await
@@ -1126,7 +1169,9 @@ impl BotRunner {
             }
         }
 
-        let interval = if is_quant_v2_mode {
+        let interval = if is_quantum_1m_mode {
+            "1m".into()
+        } else if is_quant_v2_mode {
             cfg.q2_interval.trim().to_ascii_lowercase()
         } else {
             cfg.interval.trim().to_ascii_lowercase()
@@ -1135,7 +1180,7 @@ impl BotRunner {
             ("Anchor".into(), "ER".into())
         } else if is_quant_v2_mode {
             ("Anchor".into(), if cfg.q2_chop_buf > 0.0 { "HybridAtrEr".into() } else { "ATR".into() })
-        } else if is_atr_wide_mode || is_atr_scalp_mode {
+        } else if is_atr_wide_mode || is_atr_scalp_mode || is_quantum_1m_mode {
             ("Anchor".into(), "ATR".into())
         } else {
             resolve_ind(&cfg.ind_type, &cfg.line_mode, &cfg.vol_type)
@@ -1160,6 +1205,7 @@ impl BotRunner {
             is_atr_wide_mode,
             is_atr_scalp_mode,
             is_quant_v2_mode,
+            is_quantum_1m_mode,
             &coin_mode,
         );
 
@@ -2210,7 +2256,7 @@ impl BotRunner {
                 .map(|r| r.symbol)
                 .collect()
             } else if is_atr_scalp_mode && coin_mode != "manual" {
-                let pool_lim = scanner_limit_for_mode(&coin_mode, true, is_atr_wide_mode, global_strat.max_active_coins);
+                let pool_lim = scanner_limit_for_mode(&coin_mode, true, is_atr_wide_mode, false, global_strat.max_active_coins);
                 self.select_atr_scalp_pool(
                     &cfg,
                     &global_strat,
@@ -2224,7 +2270,14 @@ impl BotRunner {
                 )
                 .await
             } else {
-                let lim = scanner_limit_for_mode(&coin_mode, is_atr_scalp_mode, is_atr_wide_mode, global_strat.max_active_coins);
+                let is_q1m_rescan = cfg.bot_mode.trim().eq_ignore_ascii_case("quantum_1m_hft");
+                let lim = scanner_limit_for_mode(
+                    &coin_mode,
+                    is_atr_scalp_mode,
+                    is_atr_wide_mode,
+                    is_q1m_rescan,
+                    global_strat.max_active_coins,
+                );
                 let min_vol = if global_strat.coin_guard_enabled { 10_000_000.0 } else { 3_000_000.0 };
                 let ban_filter = if global_strat.coin_guard_enabled { Some(&banned_syms) } else { None };
                 if coin_mode == "all_coins" {
@@ -2726,10 +2779,18 @@ pub(crate) fn scanner_limit_for_mode(
     coin_mode: &str,
     is_atr_scalp_mode: bool,
     is_atr_wide_mode: bool,
+    is_quantum_1m_mode: bool,
     max_active_coins: usize,
 ) -> usize {
     if is_atr_wide_mode && max_active_coins > 0 {
         max_active_coins.clamp(1, 20)
+    } else if is_quantum_1m_mode
+        && matches!(
+            coin_mode,
+            "top_gainers" | "top_losers" | "top_gainers_losers" | "all_coins"
+        )
+    {
+        20
     } else if coin_mode == "top_gainers_losers" {
         20
     } else if coin_mode == "top_gainers" || coin_mode == "top_losers" {
@@ -2747,13 +2808,15 @@ mod tests {
 
     #[test]
     fn test_scanner_limit_for_mode_counts() {
-        assert_eq!(scanner_limit_for_mode("top_gainers", false, false, 2), 10);
-        assert_eq!(scanner_limit_for_mode("top_losers", false, false, 2), 10);
-        assert_eq!(scanner_limit_for_mode("top_gainers_losers", false, false, 2), 20);
-        assert_eq!(scanner_limit_for_mode("top_gainers", true, false, 3), 10);
-        assert_eq!(scanner_limit_for_mode("top_losers", true, false, 3), 10);
-        assert_eq!(scanner_limit_for_mode("top_gainers_losers", true, false, 3), 20);
-        assert_eq!(scanner_limit_for_mode("all_coins", true, false, 3), 20);
-        assert_eq!(scanner_limit_for_mode("top_gainers", false, true, 5), 5);
+        assert_eq!(scanner_limit_for_mode("top_gainers", false, false, false, 2), 10);
+        assert_eq!(scanner_limit_for_mode("top_losers", false, false, false, 2), 10);
+        assert_eq!(scanner_limit_for_mode("top_gainers_losers", false, false, false, 2), 20);
+        assert_eq!(scanner_limit_for_mode("top_gainers", true, false, false, 3), 10);
+        assert_eq!(scanner_limit_for_mode("top_losers", true, false, false, 3), 10);
+        assert_eq!(scanner_limit_for_mode("top_gainers_losers", true, false, false, 3), 20);
+        assert_eq!(scanner_limit_for_mode("all_coins", true, false, false, 3), 20);
+        assert_eq!(scanner_limit_for_mode("top_gainers", false, true, false, 5), 5);
+        assert_eq!(scanner_limit_for_mode("top_gainers", false, false, true, 8), 20);
+        assert_eq!(scanner_limit_for_mode("top_gainers_losers", false, false, true, 8), 20);
     }
 }

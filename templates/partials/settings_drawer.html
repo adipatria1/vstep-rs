@@ -147,7 +147,7 @@
             </button>
 
             <!-- KARTU 7: QUANT ML + DL (5m EW-ML & 1m HYBRID ATR+ER RESMLP) -->
-            <button type="button" class="mode-hub-card is-wide-card" id="modeCardQuantV2" data-mode="quant_ml_v2" onclick="inspectSettingsMode('quant_ml_v2')">
+            <button type="button" class="mode-hub-card" id="modeCardQuantV2" data-mode="quant_ml_v2" onclick="inspectSettingsMode('quant_ml_v2')">
               <span class="mode-card-badge" id="hubBadgeQuantV2" style="display: none;">AKTIF</span>
               <div class="mode-card-icon" aria-hidden="true">
                 <svg width="40" height="40" viewBox="0 0 16 16" shape-rendering="crispEdges">
@@ -165,6 +165,24 @@
               </div>
               <div class="mode-card-title">Quant ML + DL</div>
               <div class="mode-card-meta" id="hubMetaQuantV2">Memuat...</div>
+            </button>
+
+            <!-- KARTU 8: QUANTUM 1M HFT (CHAMP#3 CAPVP | TOP-20 GAINER | NO HEATMAP) -->
+            <button type="button" class="mode-hub-card" id="modeCardQuantum1m" data-mode="quantum_1m_hft" onclick="inspectSettingsMode('quantum_1m_hft')">
+              <span class="mode-card-badge" id="hubBadgeQuantum1m" style="display: none;">AKTIF</span>
+              <div class="mode-card-icon" aria-hidden="true">
+                <svg width="40" height="40" viewBox="0 0 16 16" shape-rendering="crispEdges">
+                  <rect width="16" height="16" fill="#0f172a"/>
+                  <rect x="2" y="10" width="2" height="4" fill="#38bdf8"/>
+                  <rect x="5" y="8" width="2" height="6" fill="#38bdf8"/>
+                  <rect x="8" y="5" width="2" height="9" fill="#4ade80"/>
+                  <rect x="11" y="2" width="3" height="12" fill="#4ade80"/>
+                  <rect x="2" y="3" width="5" height="2" fill="#ffd15c"/>
+                  <rect x="4" y="2" width="2" height="4" fill="#ffd15c"/>
+                </svg>
+              </div>
+              <div class="mode-card-title">Quantum 1m HFT</div>
+              <div class="mode-card-meta" id="hubMetaQuantum1m">Memuat...</div>
             </button>
           </div>
         </div><!-- /#settingsHubView -->
@@ -238,6 +256,7 @@
         {% include 'partials/settings_atr_wide.html' %}
         {% include 'partials/settings_atr_scalp.html' %}
         {% include 'partials/settings_quant_v2.html' %}
+        {% include 'partials/settings_quantum_1m.html' %}
         <div id="legacyVolStepSection">
         <!-- INSTRUMEN & TIMEFRAME -->
         <div class="form-section">
