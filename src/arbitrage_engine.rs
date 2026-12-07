@@ -1434,6 +1434,7 @@ impl PairArbTrader {
                 if eq.is_some() {
                     c.account.equity_usd = eq;
                 }
+                c.record_equity_snapshot(false);
             }
         }
         let wallet_val = wallet.unwrap_or(0.0);

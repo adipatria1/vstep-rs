@@ -1237,6 +1237,7 @@ impl SymbolTrader {
         if let Some(eq) = equity {
             c.account.equity_usd = Some(eq);
         }
+        c.record_equity_snapshot(false);
         c.used_weight_1m = self.client.used_weight();
         Ok((c.account.wallet.unwrap_or(0.0), c.account.available))
     }
@@ -3064,6 +3065,7 @@ impl SymbolTrader {
         } else {
             c.session.losses += 1;
         }
+        c.record_equity_snapshot(true);
         if self.cfg.coin_guard_active() {
             let dd_mult = self.cfg.eff_coin_dd_mult();
             let loss_streak = self.cfg.coin_guard_loss_streak;

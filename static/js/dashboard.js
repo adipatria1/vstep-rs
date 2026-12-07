@@ -3,16 +3,35 @@
 // =====================================================================
 // STATUS POLLING & RENDERING
 // =====================================================================
-async function fetchStatus() {
+async function fetchStatus(isManual = false) {
   if (isStatusFetching) return;
   isStatusFetching = true;
+  if (isManual && equityFetchState === "error") {
+    equityFetchState = "loading";
+    renderEquityCurveSection(null);
+  }
   try {
     const res = await fetchWithTimeout("/api/status", {}, 4500);
-    if (!res.ok) return;
+    if (!res.ok) {
+      statusFetchErrorCount += 1;
+      if (statusFetchErrorCount >= 2 || isManual) {
+        equityFetchState = "error";
+        renderEquityCurveSection(null);
+      }
+      return;
+    }
     const data = await res.json();
+    statusFetchErrorCount = 0;
+    equityFetchState = data.status === "ERROR" && (!Array.isArray(data.equity_history) || data.equity_history.length === 0)
+      ? "error"
+      : "ready";
     renderDashboard(data);
   } catch (err) {
-    // Network glitch or server restarting
+    statusFetchErrorCount += 1;
+    if (statusFetchErrorCount >= 2 || isManual) {
+      equityFetchState = "error";
+      renderEquityCurveSection(null);
+    }
   } finally {
     isStatusFetching = false;
   }
@@ -122,6 +141,9 @@ function renderDashboard(data) {
   if (data.server_offset_ms !== undefined) {
     serverOffset.textContent = `Offset: ${data.server_offset_ms}ms | Weight: ${data.used_weight || 0}`;
   }
+
+  // 4b. Pixelated Real-Time Equity Curve
+  renderEquityCurveSection(data);
 
   // 5. Market / Arbitrage Monitor & History Toggle
   const isArbMode = (data.app_mode === "arbitrage");
@@ -731,9 +753,66 @@ function goToHeatmapPage(p) {
   renderHeatmapSection(lastHeatmapRows, lastHeatmapScalpSamples, lastHeatmapCfgSum || { bot_mode: "atr_scalp_ml" }, true, lastBotStatus);
 }
 
+function buildPaginationTokens(currentPage, totalPages, isCompact) {
+  if (totalPages <= 1) return [{ type: "page", page: 1 }];
+  if (isCompact) {
+    if (totalPages <= 4) {
+      return Array.from({ length: totalPages }, (_, i) => ({ type: "page", page: i + 1 }));
+    }
+    if (currentPage <= 2) {
+      return [
+        { type: "page", page: 1 },
+        { type: "page", page: 2 },
+        { type: "ellipsis" },
+        { type: "page", page: totalPages },
+      ];
+    }
+    if (currentPage >= totalPages - 1) {
+      return [
+        { type: "page", page: 1 },
+        { type: "ellipsis" },
+        { type: "page", page: totalPages - 1 },
+        { type: "page", page: totalPages },
+      ];
+    }
+    return [
+      { type: "page", page: 1 },
+      { type: "ellipsis" },
+      { type: "page", page: currentPage },
+      { type: "ellipsis" },
+      { type: "page", page: totalPages },
+    ];
+  }
+
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, i) => ({ type: "page", page: i + 1 }));
+  }
+  if (currentPage <= 3) {
+    return [1, 2, 3, 4].map(page => ({ type: "page", page }))
+      .concat([{ type: "ellipsis" }, { type: "page", page: totalPages }]);
+  }
+  if (currentPage >= totalPages - 2) {
+    return [{ type: "page", page: 1 }, { type: "ellipsis" }].concat(
+      [totalPages - 3, totalPages - 2, totalPages - 1, totalPages].map(page => ({ type: "page", page }))
+    );
+  }
+  return [
+    { type: "page", page: 1 },
+    { type: "ellipsis" },
+    { type: "page", page: currentPage - 1 },
+    { type: "page", page: currentPage },
+    { type: "page", page: currentPage + 1 },
+    { type: "ellipsis" },
+    { type: "page", page: totalPages },
+  ];
+}
+
+const activePaginationOpts = {};
+
 function renderPaginationBar(opts) {
   const pagEl = document.getElementById(opts.pagId);
   if (!pagEl) return;
+  activePaginationOpts[opts.pagId] = opts;
   if (opts.total <= opts.pageSize) {
     pagEl.style.display = "none";
     return;
@@ -752,10 +831,18 @@ function renderPaginationBar(opts) {
 
   const pageNumsEl = document.getElementById(opts.numsId);
   if (pageNumsEl) {
+    const isCompact = (typeof window !== "undefined" ? window.innerWidth <= 640 : false);
+    const tokens = buildPaginationTokens(opts.currentPage, opts.totalPages, isCompact);
     let numHtml = "";
-    for (let p = 1; p <= opts.totalPages; p++) {
-      const activeClass = (p === opts.currentPage) ? "active" : "";
-      numHtml += `<button type="button" class="btn-page-num ${activeClass}" onclick="${opts.goToFnName}(${p})">${p}</button>`;
+    for (const tok of tokens) {
+      if (tok.type === "ellipsis") {
+        numHtml += `<span class="page-ellipsis" aria-hidden="true">..</span>`;
+      } else {
+        const p = tok.page;
+        const isAct = (p === opts.currentPage);
+        const curAttr = isAct ? ` aria-current="page"` : "";
+        numHtml += `<button type="button" class="btn-page-num ${isAct ? "active" : ""}" aria-label="Halaman ${p}"${curAttr} onclick="${opts.goToFnName}(${p})">${p}</button>`;
+      }
     }
     pageNumsEl.innerHTML = numHtml;
   }
@@ -1092,4 +1179,463 @@ function clearConsoleView() {
 // No-op stubs for backward-compatibility
 function switchMonitorTab() {}
 function handleCatClick() {}
+
+// =====================================================================
+// PIXELATED REAL-TIME EQUITY CURVE LINE RENDERER
+// =====================================================================
+function fmtUsdtAbs(val) {
+  const n = Number(val || 0);
+  const sign = n < 0 ? "-" : "";
+  return `${sign}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function fmtUsdtSigned(val) {
+  const n = Number(val || 0);
+  const sign = n >= 0 ? "+" : "-";
+  return `${sign}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function switchEquityView(mode) {
+  equityViewMode = (mode === "session_pnl") ? "session_pnl" : "equity";
+  const bEq = document.getElementById("btnEqModeEquity");
+  const bSes = document.getElementById("btnEqModeSession");
+  const isSes = (equityViewMode === "session_pnl");
+  if (bEq) {
+    bEq.classList.toggle("active", !isSes);
+    bEq.setAttribute("aria-selected", String(!isSes));
+  }
+  if (bSes) {
+    bSes.classList.toggle("active", isSes);
+    bSes.setAttribute("aria-selected", String(isSes));
+  }
+  equitySelectedIdx = null;
+  renderEquityStatsAndChart();
+}
+
+function renderEquityCurveSection(data) {
+  if (data && Array.isArray(data.equity_history)) {
+    const pts = data.equity_history.map(p => ({
+      ts_ms: Number(p.ts_ms || 0),
+      time: String(p.time || "--:--:--"),
+      equity: Number(p.equity || 0),
+      wallet: Number(p.wallet || 0),
+      session_pnl: Number(p.session_pnl || 0),
+    })).filter(p => Number.isFinite(p.equity) && p.equity > 0);
+
+    // Extend rightmost point with live wallet+uPnL when bot is actively running
+    if (data.account && data.status === "RUNNING") {
+      const w = Number(data.account.wallet);
+      const u = Number(data.account.upnl || 0);
+      const liveEq = (Number.isFinite(w) && w > 0) ? Number((w + (Number.isFinite(u) ? u : 0)).toFixed(2)) : 0;
+      const isArb = data.app_mode === "arbitrage";
+      const liveSes = isArb && data.arb_summary && typeof data.arb_summary.net_usd === "number"
+        ? Number(data.arb_summary.net_usd.toFixed(2))
+        : Number(Number(data.account.session_pnl || 0).toFixed(2));
+      if (liveEq > 0) {
+        const lastPt = pts[pts.length - 1];
+        if (!lastPt || Math.abs(liveEq - lastPt.equity) >= 0.01 || Math.abs(liveSes - lastPt.session_pnl) >= 0.01) {
+          const d = new Date();
+          const hh = String(d.getUTCHours()).padStart(2, "0");
+          const mm = String(d.getUTCMinutes()).padStart(2, "0");
+          const ss = String(d.getUTCSeconds()).padStart(2, "0");
+          pts.push({
+            ts_ms: Date.now(),
+            time: `${hh}:${mm}:${ss}`,
+            equity: liveEq,
+            wallet: Number(w.toFixed(2)),
+            session_pnl: liveSes,
+          });
+        }
+      }
+    }
+    lastEquityPoints = pts;
+    if (equitySelectedIdx !== null && equitySelectedIdx >= lastEquityPoints.length) {
+      equitySelectedIdx = null;
+    }
+  }
+  renderEquityStatsAndChart();
+}
+
+function getEquityPointValue(pt) {
+  return equityViewMode === "session_pnl" ? Number(pt.session_pnl || 0) : Number(pt.equity || 0);
+}
+
+function renderEquityStatsAndChart() {
+  const stateBox = document.getElementById("equityChartState");
+  const stateMsg = document.getElementById("equityChartStateMsg");
+  const retryBtn = document.getElementById("btnRetryEquity");
+  const badge = document.getElementById("equityDeltaBadge");
+  const sStart = document.getElementById("eqStatStart");
+  const sCurr = document.getElementById("eqStatCurrent");
+  const sPeak = document.getElementById("eqStatPeak");
+  const sDd = document.getElementById("eqStatMaxDd");
+  const readoutEl = document.getElementById("equityPointReadout");
+
+  const pts = lastEquityPoints || [];
+
+  if (equityFetchState === "loading") {
+    if (stateBox) {
+      stateBox.hidden = false;
+      stateBox.classList.remove("is-error");
+    }
+    if (stateMsg) stateMsg.textContent = "Memuat riwayat kurva ekuitas dari server...";
+    if (retryBtn) retryBtn.hidden = true;
+    if (badge) {
+      badge.textContent = "MEMUAT";
+      badge.className = "panel-badge equity-delta-badge is-flat";
+    }
+    if (sStart) sStart.textContent = "-";
+    if (sCurr) sCurr.textContent = "-";
+    if (sPeak) sPeak.textContent = "-";
+    if (sDd) sDd.textContent = "-";
+    if (readoutEl) readoutEl.textContent = "Memuat titik ekuitas real-time...";
+    drawPixelEquityCurve();
+    return;
+  }
+
+  if (equityFetchState === "error") {
+    if (stateBox) {
+      stateBox.hidden = false;
+      stateBox.classList.add("is-error");
+    }
+    if (stateMsg) stateMsg.textContent = "Gagal mengambil data status dari server. Periksa koneksi lalu klik Muat Ulang.";
+    if (retryBtn) retryBtn.hidden = false;
+    if (badge) {
+      badge.textContent = "ERROR KONEKSI";
+      badge.className = "panel-badge equity-delta-badge is-down";
+    }
+    if (readoutEl) readoutEl.textContent = "Data ekuitas tertunda karena gangguan koneksi.";
+    drawPixelEquityCurve();
+    return;
+  }
+
+  if (pts.length === 0) {
+    if (stateBox) {
+      stateBox.hidden = false;
+      stateBox.classList.remove("is-error");
+    }
+    if (stateMsg) stateMsg.textContent = "Belum ada riwayat saldo terekam. Klik 'Mulai Bot' untuk mencatat grafik ekuitas real-time.";
+    if (retryBtn) retryBtn.hidden = true;
+    if (badge) {
+      badge.textContent = "MENUNGGU DATA";
+      badge.className = "panel-badge equity-delta-badge is-flat";
+    }
+    if (sStart) sStart.textContent = "-";
+    if (sCurr) sCurr.textContent = "-";
+    if (sPeak) sPeak.textContent = "-";
+    if (sDd) sDd.textContent = "-";
+    if (readoutEl) readoutEl.textContent = "Menunggu titik saldo awal setelah bot terhubung ke Binance.";
+    drawPixelEquityCurve();
+    return;
+  }
+
+  if (stateBox) {
+    stateBox.hidden = true;
+    stateBox.classList.remove("is-error");
+  }
+  if (retryBtn) retryBtn.hidden = true;
+
+  const isSes = (equityViewMode === "session_pnl");
+  const startVal = isSes ? 0.0 : getEquityPointValue(pts[0]);
+  const curVal = getEquityPointValue(pts[pts.length - 1]);
+  const delta = curVal - startVal;
+  const pct = (Math.abs(pts[0].equity) > 0) ? (delta / pts[0].equity) * 100.0 : 0.0;
+
+  let peak = isSes ? 0.0 : getEquityPointValue(pts[0]);
+  let maxDdUsd = 0.0;
+  let maxDdPct = 0.0;
+  for (const pt of pts) {
+    const v = getEquityPointValue(pt);
+    if (v > peak) peak = v;
+    const ddUsd = peak - v;
+    if (ddUsd > maxDdUsd) maxDdUsd = ddUsd;
+    const denom = isSes ? Math.max(pts[0].equity, 1e-6) : Math.max(peak, 1e-6);
+    const ddP = (ddUsd / denom) * 100.0;
+    if (ddP > maxDdPct) maxDdPct = ddP;
+  }
+
+  if (sStart) sStart.textContent = isSes ? "$0.00" : fmtUsdtAbs(startVal);
+  if (sCurr) {
+    sCurr.textContent = isSes ? fmtUsdtSigned(curVal) : fmtUsdtAbs(curVal);
+    sCurr.style.color = delta > 0.005 ? "var(--color-green)" : (delta < -0.005 ? "var(--color-red)" : "var(--text-primary)");
+  }
+  if (sPeak) sPeak.textContent = isSes ? fmtUsdtSigned(peak) : fmtUsdtAbs(peak);
+  if (sDd) {
+    sDd.textContent = maxDdUsd > 0.005 ? `-${fmtUsdtAbs(maxDdUsd)} (-${maxDdPct.toFixed(2)}%)` : "$0.00 (0.00%)";
+    sDd.style.color = maxDdUsd > 0.005 ? "var(--color-red)" : "var(--text-primary)";
+  }
+
+  if (badge) {
+    const dirLbl = delta > 0.005 ? "NAIK" : (delta < -0.005 ? "TURUN" : "DATAR");
+    const cls = delta > 0.005 ? "is-up" : (delta < -0.005 ? "is-down" : "is-flat");
+    const pctStr = `${delta >= 0 ? "+" : ""}${pct.toFixed(2)}%`;
+    badge.textContent = `${dirLbl} ${fmtUsdtSigned(delta)} (${pctStr})`;
+    badge.className = `panel-badge equity-delta-badge ${cls}`;
+  }
+
+  updateEquityReadout();
+  drawPixelEquityCurve();
+}
+
+function updateEquityReadout() {
+  const readoutEl = document.getElementById("equityPointReadout");
+  if (!readoutEl) return;
+  const pts = lastEquityPoints || [];
+  if (pts.length === 0) return;
+
+  const idx = (equitySelectedIdx !== null && equitySelectedIdx >= 0 && equitySelectedIdx < pts.length)
+    ? equitySelectedIdx
+    : (pts.length - 1);
+  const pt = pts[idx];
+  const baseVal = (equityViewMode === "session_pnl") ? 0.0 : Number(pts[0].equity || 0);
+  const val = getEquityPointValue(pt);
+  const d = val - baseVal;
+  const tag = idx === pts.length - 1 ? "Terkini" : `Titik ${idx + 1}/${pts.length}`;
+  if (pts.length === 1) {
+    readoutEl.textContent = `[${pt.time} UTC] Anchor Awal | Ekuitas: ${fmtUsdtAbs(pt.equity)} | Wallet: ${fmtUsdtAbs(pt.wallet)} - menunggu tick berikutnya.`;
+    return;
+  }
+  const modeLbl = equityViewMode === "session_pnl" ? `PnL Sesi: ${fmtUsdtSigned(pt.session_pnl)}` : `Ekuitas: ${fmtUsdtAbs(pt.equity)}`;
+  readoutEl.textContent = `[${pt.time} UTC | ${tag}] ${modeLbl} | Wallet: ${fmtUsdtAbs(pt.wallet)} | Perubahan: ${fmtUsdtSigned(d)} (Gunakan sentuh/hover atau panah kiri-kanan)`;
+}
+
+function drawPixelEquityCurve() {
+  const canvas = document.getElementById("equityCurveCanvas");
+  if (!canvas) return;
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width < 10 || rect.height < 10) return;
+
+  const dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
+  const w = Math.floor(rect.width);
+  const h = Math.floor(rect.height);
+  if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+  }
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.imageSmoothingEnabled = false;
+
+  const cs = getComputedStyle(document.documentElement);
+  const bgCol = cs.getPropertyValue("--console-bg").trim() || "#d5a392";
+  const greenCol = cs.getPropertyValue("--color-green").trim() || "#044026";
+  const redCol = cs.getPropertyValue("--color-red").trim() || "#6b0824";
+  const mutedCol = cs.getPropertyValue("--console-muted").trim() || "#471e3f";
+  const inkCol = cs.getPropertyValue("--text-primary").trim() || "#1a091e";
+  const yellowCol = cs.getPropertyValue("--color-yellow").trim() || "#ffd15c";
+
+  ctx.fillStyle = bgCol;
+  ctx.fillRect(0, 0, w, h);
+
+  const pts = lastEquityPoints || [];
+  if (pts.length === 0 || equityFetchState !== "ready") return;
+
+  const px = 3; // Crisp 3px pixel block step
+  const padL = 10;
+  const padR = 72;
+  const padT = 18;
+  const padB = 20;
+  const plotW = Math.max(30, w - padL - padR);
+  const plotH = Math.max(30, h - padT - padB);
+  const snap = (v) => Math.floor(v / px) * px;
+
+  const isSes = (equityViewMode === "session_pnl");
+  const vals = pts.map(getEquityPointValue);
+  const baseVal = isSes ? 0.0 : vals[0];
+  let minV = Math.min(baseVal, ...vals);
+  let maxV = Math.max(baseVal, ...vals);
+  if (Math.abs(maxV - minV) < 0.02) {
+    const padRange = Math.max(1.0, Math.abs(baseVal) * 0.005);
+    minV -= padRange;
+    maxV += padRange;
+  } else {
+    const spanPad = (maxV - minV) * 0.14;
+    minV -= spanPad;
+    maxV += spanPad;
+  }
+
+  const yFor = (val) => {
+    const norm = (val - minV) / Math.max(1e-9, maxV - minV);
+    return snap(padT + (1.0 - norm) * plotH);
+  };
+  const xFor = (idx) => {
+    if (pts.length <= 1) return snap(padL + plotW * 0.5);
+    return snap(padL + (idx / (pts.length - 1)) * plotW);
+  };
+
+  // Horizontal stepped dotted reference baseline + min/max axis labels for readability
+  const baseY = yFor(baseVal);
+  ctx.fillStyle = mutedCol;
+  for (let gx = padL; gx <= padL + plotW; gx += px * 3) {
+    ctx.fillRect(gx, baseY, px, 2);
+  }
+  ctx.font = "bold 10px 'Space Mono', monospace";
+  ctx.textAlign = "right";
+  ctx.textBaseline = "top";
+  ctx.fillText(isSes ? fmtUsdtSigned(maxV) : fmtUsdtAbs(maxV), w - 6, 4);
+  ctx.textBaseline = "bottom";
+  ctx.fillText(isSes ? fmtUsdtSigned(minV) : fmtUsdtAbs(minV), w - 6, h - 4);
+  ctx.textAlign = "left";
+  ctx.fillText(pts[0].time.slice(0, 5), padL, h - 4);
+  if (pts.length > 1) {
+    ctx.textAlign = "right";
+    ctx.fillText(pts[pts.length - 1].time.slice(0, 5), padL + plotW, h - 4);
+  }
+
+  const lastVal = vals[vals.length - 1];
+  const isUp = lastVal >= baseVal;
+  const lineCol = isUp ? greenCol : redCol;
+
+  // Pixel coordinates per point
+  const coords = pts.map((_, i) => ({ x: xFor(i), y: yFor(vals[i]) }));
+
+  // Subtle 8-bit dithered checkerboard fill between baseline and curve
+  ctx.save();
+  ctx.globalAlpha = 0.22;
+  ctx.fillStyle = lineCol;
+  for (let i = 0; i < coords.length; i++) {
+    const c1 = coords[i];
+    const c2 = coords[Math.min(i + 1, coords.length - 1)];
+    const xEnd = i < coords.length - 1 ? c2.x : c1.x + px;
+    for (let x = c1.x; x <= xEnd; x += px) {
+      const yTop = Math.min(c1.y, baseY);
+      const yBot = Math.max(c1.y, baseY);
+      for (let y = yTop; y <= yBot; y += px) {
+        if (((Math.floor(x / px) + Math.floor(y / px)) % 2) === 0) {
+          ctx.fillRect(x, y, px, px);
+        }
+      }
+    }
+  }
+  ctx.restore();
+
+  // Crisp Bresenham staircase pixel line
+  ctx.fillStyle = lineCol;
+  const drawPixelSegment = (x0, y0, x1, y1) => {
+    let cx = x0;
+    let cy = y0;
+    const dx = Math.abs(x1 - x0);
+    const dy = Math.abs(y1 - y0);
+    const sx = x0 < x1 ? px : -px;
+    const sy = y0 < y1 ? px : -px;
+    let err = dx - dy;
+    let guard = 0;
+    while (guard++ < 4000) {
+      ctx.fillRect(cx, cy, px, px);
+      if (cx === x1 && cy === y1) break;
+      const e2 = 2 * err;
+      if (e2 > -dy) {
+        err -= dy;
+        cx += sx;
+      }
+      if (e2 < dx) {
+        err += dx;
+        cy += sy;
+      }
+    }
+  };
+
+  for (let i = 0; i < coords.length - 1; i++) {
+    drawPixelSegment(coords[i].x, coords[i].y, coords[i + 1].x, coords[i + 1].y);
+  }
+
+  // Highlight start and end square pixel markers
+  const drawSquareNode = (x, y, fill, border, half) => {
+    ctx.fillStyle = border;
+    ctx.fillRect(x - half - 1, y - half - 1, (half + 1) * 2 + 1, (half + 1) * 2 + 1);
+    ctx.fillStyle = fill;
+    ctx.fillRect(x - half, y - half, half * 2 + 1, half * 2 + 1);
+  };
+  drawSquareNode(coords[0].x, coords[0].y, yellowCol, inkCol, 2);
+
+  const curIdx = (equitySelectedIdx !== null && equitySelectedIdx >= 0 && equitySelectedIdx < coords.length)
+    ? equitySelectedIdx
+    : (coords.length - 1);
+  const selCoord = coords[curIdx];
+
+  if (equitySelectedIdx !== null && coords.length > 1) {
+    ctx.fillStyle = mutedCol;
+    for (let gy = padT; gy <= padT + plotH; gy += px * 2) {
+      ctx.fillRect(selCoord.x, gy, 2, px);
+    }
+  }
+  drawSquareNode(selCoord.x, selCoord.y, lineCol, inkCol, 3);
+}
+
+function selectEquityPointFromClientX(clientX) {
+  const canvas = document.getElementById("equityCurveCanvas");
+  const pts = lastEquityPoints || [];
+  if (!canvas || pts.length <= 1 || equityFetchState !== "ready") return;
+  const rect = canvas.getBoundingClientRect();
+  const padL = 10;
+  const padR = 72;
+  const plotW = Math.max(30, rect.width - padL - padR);
+  const rel = (clientX - rect.left - padL) / plotW;
+  const clamped = Math.max(0, Math.min(1, rel));
+  const idx = Math.round(clamped * (pts.length - 1));
+  if (idx !== equitySelectedIdx) {
+    equitySelectedIdx = idx;
+    updateEquityReadout();
+    drawPixelEquityCurve();
+  }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  renderEquityStatsAndChart();
+  const canvas = document.getElementById("equityCurveCanvas");
+  if (canvas) {
+    canvas.addEventListener("pointermove", (e) => {
+      if (e.pointerType === "mouse") selectEquityPointFromClientX(e.clientX);
+    });
+    canvas.addEventListener("pointerdown", (e) => {
+      selectEquityPointFromClientX(e.clientX);
+    });
+    canvas.addEventListener("pointerleave", () => {
+      if (equitySelectedIdx !== null) {
+        equitySelectedIdx = null;
+        updateEquityReadout();
+        drawPixelEquityCurve();
+      }
+    });
+    canvas.addEventListener("keydown", (e) => {
+      const pts = lastEquityPoints || [];
+      if (pts.length === 0) return;
+      let cur = equitySelectedIdx !== null ? equitySelectedIdx : (pts.length - 1);
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        cur = Math.max(0, cur - 1);
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        cur = Math.min(pts.length - 1, cur + 1);
+      } else if (e.key === "Home") {
+        e.preventDefault();
+        cur = 0;
+      } else if (e.key === "End" || e.key === "Escape") {
+        e.preventDefault();
+        equitySelectedIdx = null;
+        updateEquityReadout();
+        drawPixelEquityCurve();
+        return;
+      } else {
+        return;
+      }
+      equitySelectedIdx = cur;
+      updateEquityReadout();
+      drawPixelEquityCurve();
+    });
+  }
+
+  let resizeTimer = null;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      for (const key of Object.keys(activePaginationOpts)) {
+        renderPaginationBar(activePaginationOpts[key]);
+      }
+      drawPixelEquityCurve();
+    }, 80);
+  });
+});
 

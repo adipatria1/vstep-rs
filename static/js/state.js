@@ -81,6 +81,11 @@ function scheduleLogsPoll() {
 }
 
 let lastBotStatus = null;
+let statusFetchErrorCount = 0;
+let equityFetchState = "loading";
+let equityViewMode = "equity";
+let lastEquityPoints = [];
+let equitySelectedIdx = null;
 let currentMarketPage = 1;
 const MARKET_PAGE_SIZE = 3;
 let lastMarketRows = [];

@@ -558,6 +558,7 @@ impl BotRunner {
             c.account.available = avail;
             c.account.upnl = upnl;
             c.account.equity_usd = equity;
+            c.record_equity_snapshot(true);
             c.init_view_from_config(&cfg);
             c.arm_session_guard(max_loss_usd);
             if max_loss_usd > 0.0 {
@@ -1199,6 +1200,7 @@ impl BotRunner {
             c.account.available = avail;
             c.account.upnl = upnl;
             c.account.equity_usd = equity;
+            c.record_equity_snapshot(true);
             c.init_view_from_config(&cfg);
             c.arm_session_guard(max_loss_usd);
             c.add_log(

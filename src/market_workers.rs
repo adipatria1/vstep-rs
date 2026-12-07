@@ -119,6 +119,7 @@ pub async fn account_loop(ctx: Arc<RwLock<BotContext>>, client: Arc<BinanceClien
             if let Some(eq) = equity {
                 c.account.equity_usd = Some(eq);
             }
+            c.record_equity_snapshot(false);
             c.used_weight_1m = client.used_weight();
         }
         if now_ms() - last_sync_ms > 300_000 {

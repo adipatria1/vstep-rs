@@ -532,3 +532,125 @@
   font-size: 13px;
   line-height: 1.45;
 }
+
+/* PIXELATED EQUITY CURVE PANEL */
+.equity-panel-body {
+  padding: 12px 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.equity-delta-badge.is-up {
+  background-color: var(--pill-green-bg);
+  color: var(--color-green);
+}
+
+.equity-delta-badge.is-down {
+  background-color: var(--pill-red-bg);
+  color: var(--color-red);
+}
+
+.equity-delta-badge.is-flat {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+.equity-stats-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.equity-stat-cell {
+  background-color: var(--bg-surface-elevated);
+  border: 2px solid var(--border-pixel-black);
+  padding: 7px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.equity-stat-label {
+  font-family: var(--font-pixel);
+  font-size: 9px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+.equity-stat-val {
+  font-family: var(--font-digital);
+  font-size: 19px;
+  line-height: 1.05;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.equity-canvas-frame {
+  position: relative;
+  width: 100%;
+  height: 186px;
+  background-color: var(--console-bg);
+  border: 2px solid var(--border-pixel-black);
+  box-shadow: inset 2px 2px 0 var(--bevel-highlight);
+}
+
+.equity-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+
+.equity-canvas:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: -3px;
+}
+
+.equity-chart-state {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 16px;
+  text-align: center;
+  background-color: var(--console-bg);
+}
+
+.equity-chart-state[hidden] {
+  display: none !important;
+}
+
+.equity-state-msg {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--console-text);
+  max-width: 460px;
+  line-height: 1.5;
+}
+
+.equity-chart-state.is-error .equity-state-msg {
+  color: var(--console-red);
+  font-weight: 700;
+}
+
+.equity-point-readout {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  background-color: var(--bg-surface-elevated);
+  border: 2px solid var(--border-pixel-black);
+  padding: 6px 10px;
+  line-height: 1.4;
+  word-break: break-word;
+}

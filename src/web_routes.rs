@@ -732,6 +732,8 @@ mod tests {
         assert!(html.contains("chkScalpAntiDestroyer"));
         assert!(html.contains("heatmapSection"));
         assert!(html.contains("heatmapPagination"));
+        assert!(html.contains("equityCurveSection"));
+        assert!(html.contains("equityCurveCanvas"));
         assert!(!html.contains("btnNavNotif"));
 
         let js_resp = router

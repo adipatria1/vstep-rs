@@ -38,6 +38,9 @@ function applyTheme(theme) {
       window.AndroidBridge.onThemeChanged(isDark ? "dark" : "light");
     } catch (e) {}
   }
+  if (typeof drawPixelEquityCurve === "function") {
+    requestAnimationFrame(() => drawPixelEquityCurve());
+  }
 }
 
 function checkAndroidBridge() {
@@ -220,6 +223,8 @@ window.switchCoinTpRunnerBasis = switchCoinTpRunnerBasis;
 window.saveCoinEditor = saveCoinEditor;
 
 window.switchTradeView = switchTradeView;
+window.switchEquityView = switchEquityView;
+window.fetchStatus = fetchStatus;
 window.applyAtrWidePreset = applyAtrWidePreset;
 window.applyAtrModePreset = applyAtrModePreset;
 window.markAtrModeCustom = markAtrModeCustom;

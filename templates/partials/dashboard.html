@@ -164,6 +164,53 @@
 
     <!-- MAIN MARKET MONITOR (DESKTOP TABLE & MOBILE CARDS) -->
     <main class="main-content">
+      <!-- PIXELATED REAL-TIME EQUITY CURVE -->
+      <section class="panel-section equity-panel" id="equityCurveSection" aria-labelledby="equitySectionTitle">
+        <div class="panel-header">
+          <div class="panel-title-group">
+            <h2 class="panel-title" id="equitySectionTitle">Kurva Ekuitas &amp; Saldo Real-Time (USDT)</h2>
+            <span class="panel-badge equity-delta-badge" id="equityDeltaBadge">MEMUAT</span>
+          </div>
+          <div class="trade-view-tabs" role="tablist" aria-label="Mode Grafik Ekuitas">
+            <button type="button" class="trade-tab-btn active" id="btnEqModeEquity" onclick="switchEquityView('equity')" role="tab" aria-selected="true">Ekuitas Total</button>
+            <button type="button" class="trade-tab-btn" id="btnEqModeSession" onclick="switchEquityView('session_pnl')" role="tab" aria-selected="false">PnL Sesi</button>
+          </div>
+        </div>
+
+        <div class="equity-panel-body">
+          <div class="equity-stats-strip" id="equityStatsStrip">
+            <div class="equity-stat-cell">
+              <span class="equity-stat-label">Titik Awal</span>
+              <span class="equity-stat-val" id="eqStatStart">-</span>
+            </div>
+            <div class="equity-stat-cell">
+              <span class="equity-stat-label">Saldo Kini</span>
+              <span class="equity-stat-val" id="eqStatCurrent">-</span>
+            </div>
+            <div class="equity-stat-cell">
+              <span class="equity-stat-label">Tertinggi (Peak)</span>
+              <span class="equity-stat-val" id="eqStatPeak">-</span>
+            </div>
+            <div class="equity-stat-cell">
+              <span class="equity-stat-label">Max Drawdown</span>
+              <span class="equity-stat-val" id="eqStatMaxDd">-</span>
+            </div>
+          </div>
+
+          <div class="equity-canvas-frame">
+            <canvas id="equityCurveCanvas" class="equity-canvas" tabindex="0" role="img" aria-label="Grafik garis pixelated pergerakan saldo dan ekuitas akun"></canvas>
+            <div class="equity-chart-state" id="equityChartState" role="status" aria-live="polite">
+              <p class="equity-state-msg" id="equityChartStateMsg">Memuat riwayat saldo dari server...</p>
+              <button type="button" class="btn-page" id="btnRetryEquity" onclick="fetchStatus(true)" hidden>Muat Ulang</button>
+            </div>
+          </div>
+
+          <div class="equity-point-readout" id="equityPointReadout">
+            Menunggu titik ekuitas real-time dari Binance Futures.
+          </div>
+        </div>
+      </section>
+
       <section class="panel-section" id="tradeMarketPanel">
         <div class="panel-header">
           <div class="panel-title-group">

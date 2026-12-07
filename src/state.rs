@@ -133,6 +133,15 @@ pub struct AccountState {
     pub equity_usd: Option<f64>,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct EquityPoint {
+    pub ts_ms: i64,
+    pub time: String,
+    pub equity: f64,
+    pub wallet: f64,
+    pub session_pnl: f64,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct SessionStats {
     pub pnl: f64,
@@ -459,6 +468,7 @@ pub struct BotContext {
     pub coin_banned_session: HashSet<String>,
     pub scalp_mute_events: VecDeque<i64>,
     pub market_chop_until_ms: i64,
+    pub equity_history: VecDeque<EquityPoint>,
 }
 
 impl BotContext {
@@ -504,6 +514,7 @@ impl BotContext {
             coin_banned_session: HashSet::new(),
             scalp_mute_events: VecDeque::new(),
             market_chop_until_ms: 0,
+            equity_history: VecDeque::with_capacity(720),
         };
         ctx.init_view_from_config(cfg);
         ctx
@@ -557,6 +568,42 @@ impl BotContext {
             triggered: false,
             reason: String::new(),
         };
+    }
+
+    pub fn record_equity_snapshot(&mut self, force: bool) {
+        let Some(eq_raw) = self.account.equity_usd.or(self.account.wallet) else {
+            return;
+        };
+        if !eq_raw.is_finite() || eq_raw <= 0.0 {
+            return;
+        }
+        let wallet_raw = self.account.wallet.unwrap_or(eq_raw);
+        let wallet = if wallet_raw.is_finite() { wallet_raw } else { eq_raw };
+        let eq = r2_acc(eq_raw);
+        let wl = r2_acc(wallet);
+        let sp = r2_acc(self.session.pnl);
+        let now = now_ms();
+        if !force {
+            if let Some(last) = self.equity_history.back() {
+                if now.saturating_sub(last.ts_ms) < 15_000
+                    && (eq - last.equity).abs() < 0.01
+                    && (sp - last.session_pnl).abs() < 0.01
+                {
+                    return;
+                }
+            }
+        }
+        if self.equity_history.len() >= 720 {
+            self.equity_history.pop_front();
+        }
+        let (time_hms, _) = format_utc_hms_and_full(now / 1000);
+        self.equity_history.push_back(EquityPoint {
+            ts_ms: now,
+            time: time_hms,
+            equity: eq,
+            wallet: wl,
+            session_pnl: sp,
+        });
     }
 
     pub fn add_log(&mut self, msg: impl Into<String>, style: &str, level: &str) {
@@ -830,6 +877,7 @@ impl BotContext {
             "arb_pairs": [],
             "arb_trades": self.arb_trades.iter().take(50).cloned().collect::<Vec<_>>(),
             "arb_summary": arb_summary_json,
+            "equity_history": self.equity_history.iter().cloned().collect::<Vec<_>>(),
         })
     }
 }
@@ -1421,5 +1469,33 @@ mod tests {
         assert_eq!(fmt_usd(1234.5), "+1,234.50");
         assert_eq!(fmt_usd(-0.394), "-0.39");
         assert_eq!(format_utc_hms_and_full(0).1, "1970-01-01 00:00:00");
+    }
+
+    #[test]
+    fn test_record_equity_snapshot_throttle_and_state() {
+        let cfg = BotConfig::default();
+        let mut ctx = BotContext::new(&cfg);
+        ctx.record_equity_snapshot(false);
+        assert!(ctx.equity_history.is_empty());
+
+        ctx.account.wallet = Some(200.0);
+        ctx.account.equity_usd = Some(201.25);
+        ctx.record_equity_snapshot(true);
+        assert_eq!(ctx.equity_history.len(), 1);
+
+        // Throttled when unchanged within 15s
+        ctx.record_equity_snapshot(false);
+        assert_eq!(ctx.equity_history.len(), 1);
+
+        // Recorded immediately when equity shifts >= $0.01
+        ctx.account.equity_usd = Some(204.50);
+        ctx.session.pnl = 3.25;
+        ctx.record_equity_snapshot(false);
+        assert_eq!(ctx.equity_history.len(), 2);
+
+        let snap = ctx.get_dashboard_state();
+        let arr = snap["equity_history"].as_array().unwrap();
+        assert_eq!(arr.len(), 2);
+        assert!((arr[1]["equity"].as_f64().unwrap() - 204.50).abs() < 1e-6);
     }
 }
