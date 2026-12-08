@@ -1911,6 +1911,35 @@ pub fn eval_trail_tick(
     }
 }
 
+/// Return display label for an exchange-native SL algo order, distinguishing strategy SLs from Emergency SL.
+pub fn native_sl_label(cfg: &StratCfg, leg: &Leg) -> &'static str {
+    let strat_lbl = match cfg.trail_strategy.as_str() {
+        "atr_wide" => Some("SL ATR"),
+        "atr_scalp" => Some("SL ATR-Scalp"),
+        "quant_v2" => Some("SL Quant V2"),
+        "quantum_1m" => Some("SL Q1M"),
+        "auto_quant" | "auto_quant_v2" => Some("AQ AutoSL"),
+        _ => None,
+    };
+    let Some(lbl) = strat_lbl else {
+        return "SL Darurat";
+    };
+    if cfg.emergency_sl <= 0.0 {
+        return lbl;
+    }
+    if let Some(sl_px) = leg.sl_price {
+        if leg.entry > 0.0 {
+            let esl = leg.entry * (1.0 - (leg.side as f64) * cfg.emergency_sl);
+            let strat_tighter = (leg.side == 1 && sl_px > esl * 1.0005)
+                || (leg.side == -1 && sl_px < esl * 0.9995);
+            if strat_tighter {
+                return lbl;
+            }
+        }
+    }
+    "SL Darurat"
+}
+
 pub fn format_close_reason(cfg: &StratCfg, leg: &Leg, why: &str, suffix: &str, fund_rate_pct: f64) -> String {
     let strat = cfg.trail_strategy.as_str();
     match why {
@@ -1957,6 +1986,7 @@ pub fn format_close_reason(cfg: &StratCfg, leg: &Leg, why: &str, suffix: &str, f
         "aq_reject" => "AQ Flow Reject".into(),
         "aq_sl" => "AQ SL Cap".into(),
         "stop" => "Stop Bot".into(),
+        "emergency" => native_sl_label(cfg, leg).into(),
         "emergency_ui" => "Tutup Manual UI".into(),
         "funding_protect" => format!("Funding Protect ({:+.4}%)", fund_rate_pct),
         "" => "SL Darurat".into(),
@@ -2352,5 +2382,29 @@ mod tests {
         eval_trail_tick("BTCUSDT", &cfg, &info, &mut eng, &mut legs, 100.10, None, None, &mut logs, &mut closes, &mut tps);
         assert_eq!(closes.len(), 1);
         assert_eq!(closes[0].why, "tp_be");
+    }
+
+    #[test]
+    fn test_native_sl_label_distinguishes_strategy_and_emergency_sl() {
+        let mut cfg = dummy_strat_cfg();
+        cfg.trail_strategy = "atr_wide".into();
+        cfg.emergency_sl = 0.0;
+        let mut leg = Leg::new("BOTH".into(), 1, 100.0, 1.0, 5.0, 1);
+        leg.sl_price = Some(97.60);
+        assert_eq!(native_sl_label(&cfg, &leg), "SL ATR");
+
+        cfg.trail_strategy = "atr_scalp".into();
+        assert_eq!(native_sl_label(&cfg, &leg), "SL ATR-Scalp");
+
+        cfg.emergency_sl = 0.05; // 5% -> 95.0 (looser than 97.60 strategy SL)
+        assert_eq!(native_sl_label(&cfg, &leg), "SL ATR-Scalp");
+
+        cfg.emergency_sl = 0.01; // 1% -> 99.0 (tighter than strategy SL)
+        leg.sl_price = Some(99.0);
+        assert_eq!(native_sl_label(&cfg, &leg), "SL Darurat");
+
+        cfg.trail_strategy = "classic".into();
+        cfg.emergency_sl = 0.0;
+        assert_eq!(native_sl_label(&cfg, &leg), "SL Darurat");
     }
 }

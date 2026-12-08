@@ -240,7 +240,13 @@ fn build_global_strat_cfg(
         funding_avoid_entry_sec: cfg.funding_avoid_entry_min * 60,
         funding_close_sec: cfg.funding_close_sec,
         funding_settle_wait_sec: cfg.funding_settle_wait_sec,
-        live_sr_cut_loss: if is_atr_wide_mode { cfg.atr_live_sr_cut_loss } else { cfg.live_sr_cut_loss },
+        live_sr_cut_loss: if is_atr_wide_mode {
+            cfg.atr_live_sr_cut_loss
+        } else if is_atr_scalp_mode || is_quant_v2_mode || is_fvg_er || is_quantum_1m_mode {
+            false
+        } else {
+            cfg.live_sr_cut_loss
+        },
         trail_exec_mode,
         trail_limit_timeout_sec: cfg.trail_limit_timeout_sec.max(0.0),
         aq_max_sl_roi: cfg.aq_max_sl_roi.clamp(10.0, 200.0) / 100.0,
@@ -2850,5 +2856,20 @@ mod tests {
         let q1m_strat = build_global_strat_cfg(&cfg, false, false, false, false, false, true, "top_gainers");
         assert!(!q1m_strat.hedge);
         assert!(!q1m_strat.dual_mode);
+        assert!(!q1m_strat.live_sr_cut_loss);
+
+        let scalp_card = build_global_strat_cfg(&cfg, false, false, false, true, false, false, "top_gainers");
+        assert!(!scalp_card.live_sr_cut_loss);
+
+        let q2_card = build_global_strat_cfg(&cfg, false, false, false, false, true, false, "top_gainers");
+        assert!(!q2_card.live_sr_cut_loss);
+
+        let fvg_card = build_global_strat_cfg(&cfg, false, true, false, false, false, false, "top_gainers");
+        assert!(!fvg_card.live_sr_cut_loss);
+
+        cfg.trail_strategy = "atr_scalp".into();
+        let global_scalp = build_global_strat_cfg(&cfg, false, false, false, false, false, false, "manual");
+        assert!(global_scalp.live_sr_cut_loss);
+        assert_eq!(global_scalp.trail_strategy, "atr_scalp");
     }
 }

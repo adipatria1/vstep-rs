@@ -17,8 +17,8 @@ use crate::trader_strategies::{
     calc_tp_runner_target_px, clamp_scalp_risk_sl, eval_quantum_1m_signal, eval_trail_tick,
     fmt_price, format_close_reason, fvg_leg_exit_reason, get_funding_snapshot, init_atr_scalp_leg,
     init_atr_wide_leg, init_auto_quant_leg, init_quantum_1m_leg, is_aq_strategy, is_scalp_family,
-    quantize_f64, Leg, LogLine, PendingFvgMeta, Q1mSignal, StratCfg, HEDGE_MAX_MARGIN_PCT,
-    MIN_LEG_MARGIN_USDT, MIN_LEG_NOTIONAL_USDT,
+    native_sl_label, quantize_f64, Leg, LogLine, PendingFvgMeta, Q1mSignal, StratCfg,
+    HEDGE_MAX_MARGIN_PCT, MIN_LEG_MARGIN_USDT, MIN_LEG_NOTIONAL_USDT,
 };
 use crate::volstep_engine::VolStepEngine;
 
@@ -504,7 +504,7 @@ impl SymbolTrader {
             return;
         }
 
-        if !self.cfg.live_sr_cut_loss || is_scalp_family(&self.cfg.trail_strategy) {
+        if !self.cfg.live_sr_cut_loss {
             return;
         }
 
@@ -2886,7 +2886,8 @@ impl SymbolTrader {
     }
 
     async fn find_native_exit(&self, leg: &Leg) -> (Option<i64>, Option<String>) {
-        for (kind, aid_opt) in [("Trail", leg.trail_algo), ("SL Darurat", leg.sl_algo)] {
+        let sl_label = native_sl_label(&self.cfg, leg);
+        for (kind, aid_opt) in [("Trail", leg.trail_algo), (sl_label, leg.sl_algo)] {
             let Some(aid) = aid_opt else {
                 continue;
             };
@@ -2982,7 +2983,7 @@ impl SymbolTrader {
                         if leg.trail_algo.is_some() {
                             "Trail".into()
                         } else if leg.sl_algo.is_some() {
-                            "SL Darurat".into()
+                            native_sl_label(&self.cfg, leg).into()
                         } else {
                             "Native Exit".into()
                         }
