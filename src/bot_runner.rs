@@ -2520,7 +2520,12 @@ impl BotRunner {
                     c.status_msg = reason.clone();
                     c.add_log(reason.clone(), "bright_red", "error");
                 }
-                self.async_stop_internal(true, Some(reason), true, pre_blocked).await;
+                let runner_clone = Arc::clone(&self);
+                tokio::spawn(async move {
+                    runner_clone
+                        .async_stop_internal(true, Some(reason), true, pre_blocked)
+                        .await;
+                });
                 break;
             }
         }

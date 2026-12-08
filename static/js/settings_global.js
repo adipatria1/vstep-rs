@@ -8,8 +8,10 @@ function switchEnvCredentials(newEnv) {
   const curKeyInput = document.getElementById("cfgApiKey");
   const curSecretInput = document.getElementById("cfgApiSecret");
   if (curKeyInput && curSecretInput) {
-    currentConfig[activeEnv + "_api_key"] = curKeyInput.value.trim();
-    currentConfig[activeEnv + "_api_secret"] = curSecretInput.value.trim();
+    const k = curKeyInput.value.trim();
+    const s = curSecretInput.value.trim();
+    if (k) currentConfig[activeEnv + "_api_key"] = k;
+    if (s) currentConfig[activeEnv + "_api_secret"] = s;
   }
 
   activeEnv = (newEnv === "live") ? "live" : "demo";
